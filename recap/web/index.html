@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VXI Recap</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">VXI <span>Recap</span></div>
+  <div id="scoreline">Loading…</div>
+  <div class="header-actions">
+    <label class="toggle"><input type="checkbox" id="showAll"> Show every play</label>
+    <button id="refreshBtn" class="ghost" title="Reload play-by-play">Refresh plays</button>
+  </div>
+</header>
+
+<main>
+  <section id="listPane">
+    <div id="counts"></div>
+    <div id="list"></div>
+  </section>
+
+  <section id="playerPane">
+    <div id="syncBanner" class="banner hidden">
+      <strong>Line up the video first.</strong> Pick any play on the left, scrub the video to the moment
+      of its pitch, then press <em>Sync to this pitch</em>. Every other clip lines up from there.
+    </div>
+    <video id="video" src="/video" controls preload="metadata"></video>
+    <div id="nowPlaying">Pick a play on the left.</div>
+    <div class="controls">
+      <div class="group">
+        <span class="label">Start</span>
+        <button data-trim="in" data-d="-2">−2s</button>
+        <button data-trim="in" data-d="2">+2s</button>
+      </div>
+      <div class="group">
+        <span class="label">End</span>
+        <button data-trim="out" data-d="-2">−2s</button>
+        <button data-trim="out" data-d="2">+2s</button>
+        <button data-trim="out" data-d="10">+10s</button>
+      </div>
+      <div class="group">
+        <button id="playClip">▶ Play clip</button>
+        <button id="keepBtn" class="keep">Keep</button>
+        <button id="dropBtn" class="drop">Drop</button>
+      </div>
+      <div class="group">
+        <button id="syncBtn" class="ghost" title="The selected play's pitch is happening right now in the video">Sync to this pitch</button>
+      </div>
+    </div>
+    <p class="hint">Keys: ↑ ↓ pick a play · K keep · D drop · Space play clip</p>
+
+    <div id="exportBox">
+      <button id="exportBtn" class="primary">Build recap videos</button>
+      <div id="exportStatus"></div>
+      <div id="outputs"></div>
+      <pre id="exportLog"></pre>
+    </div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

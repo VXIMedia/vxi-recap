@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+ffmpeg/
+output/
+*.mp4
+*.mov
