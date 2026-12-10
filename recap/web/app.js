@@ -41,7 +41,7 @@ function render() {
   $("#syncBanner").classList.toggle("hidden", state.synced);
 
   const kept = state.moments.filter((m) => m.keep);
-  const secs = kept.reduce((a, m) => a + (m.video_out != null ? m.video_out - m.video_in : 0), 0);
+  const secs = kept.reduce((a, m) => a + (m.video_out != null ? m.video_out - m.video_in - (m.skip ? m.skip[1] - m.skip[0] : 0) : 0), 0);
   $("#styleSel").value = state.style;
   $("#lengthSel").value = String(Math.round(state.target_seconds));
   $("#lengthSel").classList.toggle("hidden", state.style !== "highlights");

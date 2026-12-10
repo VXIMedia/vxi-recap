@@ -71,6 +71,7 @@ class Moment:
     wp_before: float = 0.5
     wp_after: float = 0.5
     weight: float = 0.0           # ranking value for optional plays
+    skip: tuple[float, float] | None = None  # jump-cut: leave out this stretch (seconds from clip start)
 
     @property
     def key(self) -> str:
@@ -93,6 +94,7 @@ class Moment:
             "swing": round(self.swing, 3),
             "wp_before": round(self.wp_before, 3),
             "wp_after": round(self.wp_after, 3),
+            "skip": list(self.skip) if self.skip else None,
         }
 
 
@@ -232,16 +234,22 @@ def half_key(m: Moment) -> tuple[int, int]:
 
 
 def clip_len(m: Moment) -> float:
-    return (m.clip_end - m.clip_start).total_seconds() if m.clip_start and m.clip_end else 0.0
+    if not (m.clip_start and m.clip_end):
+        return 0.0
+    full = (m.clip_end - m.clip_start).total_seconds()
+    return full - (m.skip[1] - m.skip[0] if m.skip else 0.0)
 
 
 SHORT_RUN_SECONDS = 8.0  # minor runs: the hit and the run scoring, no reaction
+# Minor home runs: show the swing and the ball leaving, jump-cut the trot, pick up again as
+# the batter reaches home (he touches home ~26-28 s into the clip on the May 24 game).
+HR_JUMP = (12.0, 24.0)
 
 
 def quick_clip_seconds(play: Play) -> float:
     """Long enough for the run to actually cross the plate (checked on the May 24 game)."""
     if play.event_type == "home_run":
-        return 20.0                      # the swing, the ball out, most of the trot
+        return 30.0                      # whole trot; the middle of it is jump-cut (see HR_JUMP)
     if play.event_type in ("sac_fly", "sac_fly_double_play"):
         return 14.0                      # catch, tag up, slide home
     from_third_only = play.bases_before & 4 and play.rbi <= 1
@@ -284,6 +292,8 @@ def pick_highlights(moments: list[Moment], s: Settings) -> None:
         if m.must or m.star:
             if is_low_stakes_run(m, s):
                 m.clip_end = min(m.clip_end, m.clip_start + timedelta(seconds=quick_clip_seconds(m.play)))
+                if m.play.event_type == "home_run" and (m.clip_end - m.clip_start).total_seconds() > HR_JUMP[1] + 2:
+                    m.skip = HR_JUMP
                 m.reasons.append("quick clip")
             add(m, enforce_cap=False)
 

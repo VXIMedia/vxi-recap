@@ -295,10 +295,14 @@ class Exporter:
                         continue
                     if self.info.duration:
                         e = min(e, self.info.duration)
-                    seg = tmp / f"clip_{int(m.key):04d}.{self.ext}"
                     self.log(f"  {inning_label(inning)}: {m.play.event} ({m.play.batter})  {s:.1f}s - {e:.1f}s")
-                    self.cut(s, e, seg)
-                    parts.append(seg)
+                    pieces = [(s, e)]
+                    if m.skip and s + m.skip[1] < e:
+                        pieces = [(s, s + m.skip[0]), (s + m.skip[1], e)]  # jump-cut the middle
+                    for n, (a, b) in enumerate(pieces):
+                        seg = tmp / f"clip_{int(m.key):04d}_{n}.{self.ext}"
+                        self.cut(a, b, seg)
+                        parts.append(seg)
                 if len(parts) <= (1 if packages else 0):
                     continue
                 if packages:

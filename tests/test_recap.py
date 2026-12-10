@@ -130,3 +130,5 @@ def test_low_stakes_runs_get_quick_clips():
     for m in ms:
         if m.keep and "quick clip" in m.reasons:
             assert (m.clip_end - m.clip_start).total_seconds() <= quick_clip_seconds(m.play) + 0.01
+            if m.play.event_type == "home_run":
+                assert m.skip
