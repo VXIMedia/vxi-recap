@@ -18,6 +18,8 @@ from .moments import Moment, Settings, find_moments
 @dataclass
 class ProjectConfig:
     video: str                         # path to the program recording
+    title: str = ""                    # e.g. "Aces @ Salt Lake Bees, Jul 3"
+    created: str = ""
     feed_file: str | None = None       # saved play-by-play JSON, or
     game_pk: int | None = None         # game id to fetch live
     recording_start: str | None = None # UTC time the recording started (ISO); None = sync by hand

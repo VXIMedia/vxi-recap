@@ -5,3 +5,6 @@ ffmpeg/
 output/
 *.mp4
 *.mov
+build/
+dist/
+*.spec

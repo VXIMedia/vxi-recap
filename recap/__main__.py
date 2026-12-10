@@ -1,5 +1,6 @@
 """Start VXI Recap.
 
+  python -m recap                        open the app (its own window)
   python -m recap new  FOLDER --video program.mp4 (--feed game.json | --game 12345) [--recording-start 2026-07-04T02:04:00Z]
   python -m recap open FOLDER            open the Producer screen for a project
   python -m recap export FOLDER          build the videos without opening the screen
@@ -15,7 +16,7 @@ from .project import Project, ProjectConfig
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="recap", description="VXI Recap: automatic game recap builder")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd")
 
     n = sub.add_parser("new", help="start a project for one game")
     n.add_argument("folder")
@@ -36,7 +37,17 @@ def main(argv=None):
     e = sub.add_parser("export", help="build the videos from the saved choices")
     e.add_argument("folder")
 
+    pk = sub.add_parser("pick")
+    pk.add_argument("kind", nargs="?", default="video")
+    pk.add_argument("out_file", nargs="?")
+
     a = ap.parse_args(argv)
+    if a.cmd is None:
+        from .desktop import launch
+        return launch()
+    if a.cmd == "pick":
+        from .desktop import pick
+        return pick(a.kind, a.out_file)
     from .server import serve
 
     if a.cmd == "new":

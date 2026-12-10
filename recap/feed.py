@@ -183,3 +183,32 @@ def parse_game(feed: dict) -> Game:
         final_home=final_home,
         is_final=status == "Final",
     )
+
+
+SCHEDULE_URL = "https://statsapi.mlb.com/api/v1/schedule?sportId={sports}&date={date}"
+
+
+def parse_schedule(data: dict) -> list[dict]:
+    games = []
+    for d in data.get("dates", []):
+        for g in d.get("games", []):
+            t = g.get("teams", {})
+            games.append({
+                "game_pk": g.get("gamePk"),
+                "time": g.get("gameDate"),
+                "status": g.get("status", {}).get("detailedState", ""),
+                "away": t.get("away", {}).get("team", {}).get("name", "Away"),
+                "home": t.get("home", {}).get("team", {}).get("name", "Home"),
+                "venue": g.get("venue", {}).get("name", ""),
+            })
+    # Bees games first, then by start time.
+    games.sort(key=lambda g: ("Salt Lake" not in (g["away"] + g["home"]), g["time"] or ""))
+    return games
+
+
+def fetch_schedule(date: str, sports: str = "1,11", timeout: float = 15) -> list[dict]:
+    """Games on a date. sportId 1 = MLB, 11 = Triple-A."""
+    url = SCHEDULE_URL.format(sports=sports, date=date)
+    req = urllib.request.Request(url, headers={"User-Agent": "vxi-recap/0.1"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return parse_schedule(json.loads(r.read().decode("utf-8")))

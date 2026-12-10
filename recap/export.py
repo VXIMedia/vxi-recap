@@ -25,11 +25,14 @@ WINDOWS_FONTS = ["C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/segoeuib.ttf"
 
 
 def ffmpeg_bin() -> str:
+    """The ffmpeg bundled with the app first, then one installed on the PC."""
+    name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    roots = [Path(getattr(sys, "_MEIPASS", "")), Path(__file__).resolve().parent.parent]
+    for r in roots:
+        if str(r) and (r / "ffmpeg" / "bin" / name).exists():
+            return str(r / "ffmpeg" / "bin" / name)
     exe = shutil.which("ffmpeg")
     if not exe:
-        here = Path(__file__).resolve().parent.parent / "ffmpeg" / "bin" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
-        if here.exists():
-            return str(here)
         raise RuntimeError("ffmpeg was not found. Install it (see README) and try again.")
     return exe
 

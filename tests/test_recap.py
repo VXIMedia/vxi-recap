@@ -61,3 +61,35 @@ def test_sync_lines_up_video(tmp_path):
 def test_inning_labels():
     assert [inning_label(n) for n in (1, 2, 3, 4, 11, 12)] == [
         "1st Inning", "2nd Inning", "3rd Inning", "4th Inning", "11th Inning", "12th Inning"]
+
+
+def test_schedule_puts_bees_first():
+    from recap.feed import parse_schedule
+    data = {"dates": [{"games": [
+        {"gamePk": 1, "gameDate": "2026-07-04T01:00:00Z", "status": {"detailedState": "Final"},
+         "teams": {"away": {"team": {"name": "Reno Aces"}}, "home": {"team": {"name": "Tacoma Rainiers"}}}},
+        {"gamePk": 2, "gameDate": "2026-07-04T02:05:00Z", "status": {"detailedState": "Final"},
+         "teams": {"away": {"team": {"name": "Las Vegas Aviators"}}, "home": {"team": {"name": "Salt Lake Bees"}}}},
+    ]}]}
+    games = parse_schedule(data)
+    assert [g["game_pk"] for g in games] == [2, 1]
+
+
+def test_library_lists_new_games(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setenv("VXI_RECAP_HOME", str(tmp_path))
+    from recap import library
+    from recap.server import App
+    feed, _ = make_fixture.build()
+    f = tmp_path / "feed.json"
+    f.write_text(json.dumps(feed))
+    v = tmp_path / "game.mp4"
+    v.write_bytes(b"x")
+    app = App()
+    app.new_project({"video": str(v), "feed_file": str(f), "title": "Aces @ Bees: Jul 3"})
+    games = library.list_games()
+    assert len(games) == 1 and games[0]["title"] == "Aces @ Bees: Jul 3"
+    assert ":" not in Path(games[0]["folder"]).name  # safe on Windows
+    assert app.state()["mode"] == "game"
+    app.close_project()
+    assert app.state()["mode"] == "home"

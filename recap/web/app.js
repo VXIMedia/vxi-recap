@@ -110,8 +110,7 @@ video.addEventListener("seeking", () => {
 async function decide(changes) {
   const m = current();
   if (!m) return;
-  state = await api("/api/decide", { key: m.key, ...changes });
-  render();
+  apply(await api("/api/decide", { key: m.key, ...changes }));
 }
 
 function move(dir) {
@@ -139,15 +138,15 @@ $("#showAll").onchange = render;
 $("#syncBtn").onclick = async () => {
   const m = current();
   if (!m) return;
-  state = await api("/api/sync", { key: m.key, video_time: video.currentTime });
-  render();
+  apply(await api("/api/sync", { key: m.key, video_time: video.currentTime }));
 };
 $("#refreshBtn").onclick = async () => {
-  try { state = await api("/api/refresh", {}); render(); } catch (e) { alertBox(e.message); }
+  try { apply(await api("/api/refresh", {})); } catch (e) { alertBox(e.message); }
 };
 
 document.addEventListener("keydown", (e) => {
-  if (e.target.tagName === "INPUT") return;
+  if (!state || state.mode !== "game") return;
+  if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
   if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
   else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
   else if (e.key === "k" || e.key === "K") decide({ keep: true });
@@ -167,6 +166,7 @@ $("#exportBtn").onclick = async () => {
 
 async function watchExport() {
   const j = await api("/api/export");
+  if (!state || state.mode !== "game") return;
   $("#exportBtn").disabled = j.running;
   $("#exportLog").textContent = j.log.join("\n");
   if (j.running) {
@@ -176,7 +176,8 @@ async function watchExport() {
   }
   if (j.error) { $("#exportStatus").textContent = "⚠ " + j.error; return; }
   if (j.result) {
-    $("#exportStatus").textContent = `Done in ${Math.round(j.elapsed)}s. Files are in the project's output folder.`;
+    $("#exportStatus").innerHTML = `Done in ${Math.round(j.elapsed)}s. <a href="#" id="openOut">Open the output folder</a>`;
+    $("#openOut").onclick = (e) => { e.preventDefault(); api("/api/reveal", { path: j.result.full }); };
     const files = [j.result.full, ...j.result.innings];
     $("#outputs").innerHTML = "";
     for (const f of files) {
@@ -190,12 +191,140 @@ async function watchExport() {
   }
 }
 
-async function load() {
-  state = await api("/api/state");
-  render();
-  if (state.live && !pollTimer) {
-    pollTimer = setInterval(async () => { state = await api("/api/state"); render(); }, 10000);
-  }
+// ----- screens -----
+let currentFolder = null;
+
+function show(mode) {
+  $("#home").classList.toggle("hidden", mode !== "home");
+  $("#workspace").classList.toggle("hidden", mode !== "game");
+  $("#backBtn").classList.toggle("hidden", mode !== "game");
+  document.querySelectorAll(".game-only").forEach((el) => el.classList.toggle("hidden", mode !== "game"));
 }
+
+function apply(newState) {
+  state = newState;
+  if (state.mode === "home") {
+    show("home");
+    currentFolder = null;
+    video.removeAttribute("src");
+    video.load();
+    $("#scoreline").textContent = "";
+    renderHome();
+    return;
+  }
+  show("game");
+  if (currentFolder !== state.folder) {
+    currentFolder = state.folder;
+    selected = null;
+    video.src = "/video?f=" + encodeURIComponent(state.folder);
+    $("#outputs").innerHTML = "";
+    $("#exportLog").textContent = "";
+    $("#exportStatus").textContent = "";
+  }
+  render();
+}
+
+function renderHome() {
+  const r = $("#recent");
+  r.innerHTML = "";
+  if (!state.games.length) r.innerHTML = '<div class="empty">No games yet. Start one on the left.</div>';
+  for (const g of state.games) {
+    const el = document.createElement("div");
+    el.className = "recent";
+    el.innerHTML = "<div></div><small></small>";
+    el.firstChild.textContent = g.title;
+    el.lastChild.textContent = `Last worked on ${g.modified.replace("T", " ")}` + (g.has_output ? " · recap built" : "");
+    el.onclick = async () => {
+      try { apply(await api("/api/open", { folder: g.folder })); } catch (e) { $("#newError").textContent = e.message; }
+    };
+    r.appendChild(el);
+  }
+  $("#libraryPath").textContent = "Games are saved in " + state.library;
+}
+
+let source = "list";
+let pickedGame = null;
+document.querySelectorAll(".tab").forEach((t) => {
+  t.onclick = () => {
+    source = t.dataset.src;
+    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+    $("#srcList").classList.toggle("hidden", source !== "list");
+    $("#srcFile").classList.toggle("hidden", source !== "file");
+  };
+});
+document.querySelectorAll("[data-pick]").forEach((b) => {
+  b.onclick = async () => {
+    const kind = b.dataset.pick;
+    b.disabled = true;
+    try {
+      const { path } = await api("/api/pick", { kind });
+      if (path) {
+        (kind === "json" ? $("#nFeed") : $("#nVideo")).value = path;
+        if (kind === "video" && !$("#nTitle").value) $("#nTitle").placeholder = path.split(/[\\/]/).pop();
+      }
+    } catch (e) { $("#newError").textContent = "Couldn't open the file picker. Paste the file path instead."; }
+    b.disabled = false;
+  };
+});
+
+$("#nDate").value = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+$("#loadGames").onclick = async () => {
+  const list = $("#gameList");
+  list.innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    const r = await fetch(`/api/schedule?date=${$("#nDate").value}&sports=${$("#nLevel").value}`);
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    list.innerHTML = j.games.length ? "" : '<div class="empty">No games that day.</div>';
+    for (const g of j.games) {
+      const el = document.createElement("div");
+      el.className = "game";
+      const when = g.time ? new Date(g.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+      el.innerHTML = "<span></span><small></small>";
+      el.firstChild.textContent = `${g.away} @ ${g.home}`;
+      el.lastChild.textContent = `${when} · ${g.status}`;
+      el.onclick = () => {
+        pickedGame = g;
+        list.querySelectorAll(".game").forEach((x) => x.classList.toggle("selected", x === el));
+        const d = new Date($("#nDate").value + "T12:00:00");
+        $("#nTitle").value = `${g.away} @ ${g.home}, ${d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}`;
+      };
+      list.appendChild(el);
+    }
+  } catch (e) { list.innerHTML = ""; $("#newError").textContent = e.message; }
+};
+
+$("#createBtn").onclick = async () => {
+  $("#newError").textContent = "";
+  const body = {
+    video: $("#nVideo").value,
+    title: $("#nTitle").value || $("#nTitle").placeholder.replace(/^Filled in.*/, ""),
+    recording_start: $("#nStart").value.trim(),
+    container: $("#nContainer").value,
+  };
+  if (source === "list") {
+    if (!pickedGame) { $("#newError").textContent = "Pick the game from the list (press Show games)."; return; }
+    body.game_pk = pickedGame.game_pk;
+  } else body.feed_file = $("#nFeed").value;
+  $("#createBtn").disabled = true;
+  $("#createBtn").textContent = "Reading the game…";
+  try { apply(await api("/api/new", body)); }
+  catch (e) { $("#newError").textContent = e.message; }
+  $("#createBtn").disabled = false;
+  $("#createBtn").textContent = "Start recap";
+};
+
+$("#backBtn").onclick = async () => { video.pause(); apply(await api("/api/close", {})); };
+$("#folderBtn").onclick = () => api("/api/reveal", {});
+
+async function load() {
+  apply(await api("/api/state"));
+  watchExport();
+}
+setInterval(async () => {
+  try { await api("/api/ping"); } catch (e) {}
+  if (state && state.mode === "game" && state.live) {
+    try { const s2 = await api("/api/state"); if (s2.mode === "game") apply(s2); } catch (e) {}
+  }
+}, 10000);
 load();
-watchExport();

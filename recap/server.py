@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from .moments import inning_label
-from .project import Project
+from .project import Project, ProjectConfig
 
 WEB = Path(__file__).resolve().parent / "web"
 
@@ -38,28 +38,80 @@ class ExportJob:
 
 
 class App:
-    def __init__(self, project: Project, live_poll: float = 15.0):
+    def __init__(self, project: Project | None = None, live_poll: float = 15.0):
         self.project = project
         self.job = ExportJob()
         self.live_poll = live_poll
         self.last_refresh_error: str | None = None
+        self.last_ping = time.time()
+        self.generation = 0  # bumps when a different game is opened
+
+    # ----- games -----
+    def open_project(self, folder: str):
+        proj = Project.open(folder)
+        proj.refresh()
+        self.project = proj
+        self.job = ExportJob()
+        self.last_refresh_error = None
+        self.generation += 1
+        self.start_live_refresh()
+
+    def new_project(self, data: dict) -> str:
+        from datetime import datetime
+        from .library import new_folder
+        video = (data.get("video") or "").strip().strip('"')
+        if not video or not Path(video).is_file():
+            raise ValueError("Pick the game recording file first")
+        feed_file = (data.get("feed_file") or "").strip().strip('"') or None
+        game_pk = int(data["game_pk"]) if data.get("game_pk") else None
+        if not feed_file and not game_pk:
+            raise ValueError("Pick the game from the list, or a play-by-play file")
+        if feed_file and not Path(feed_file).is_file():
+            raise ValueError("That play-by-play file wasn't found")
+        title = (data.get("title") or "").strip() or Path(video).stem
+        folder = new_folder(title)
+        cfg = ProjectConfig(
+            video=video, title=title, created=datetime.now().isoformat(timespec="minutes"),
+            feed_file=feed_file, game_pk=game_pk,
+            recording_start=(data.get("recording_start") or None),
+            container="mov" if data.get("container") == "mov" else "mp4",
+        )
+        proj = Project(folder, cfg)
+        proj.refresh()  # fail early if the play-by-play can't be read
+        proj.save()
+        self.project = proj
+        self.job = ExportJob()
+        self.generation += 1
+        self.start_live_refresh()
+        return str(folder)
+
+    def close_project(self):
+        self.project = None
+        self.generation += 1
 
     def start_live_refresh(self):
+        gen, proj = self.generation, self.project
+
         def loop():
-            while True:
+            while self.generation == gen:
                 time.sleep(self.live_poll)
+                if self.generation != gen:
+                    return
                 try:
-                    self.project.refresh()
+                    proj.refresh()
                     self.last_refresh_error = None
-                    if self.project.game and self.project.game.is_final:
+                    if proj.game and proj.game.is_final:
                         return
                 except Exception as e:  # network hiccups during a game shouldn't kill the app
                     self.last_refresh_error = str(e)
-        if self.project.config.game_pk and not self.project.config.feed_file:
+        if proj and proj.config.game_pk and not proj.config.feed_file:
             threading.Thread(target=loop, daemon=True).start()
 
     def state(self) -> dict:
         p = self.project
+        if p is None:
+            from .library import home, list_games
+            return {"mode": "home", "games": list_games(), "library": str(home())}
         g = p.game
         items = []
         for m in p.moments:
@@ -70,6 +122,10 @@ class App:
             d["inning_label"] = inning_label(m.play.inning)
             items.append(d)
         return {
+            "mode": "game",
+            "title": p.config.title or p.folder.name,
+            "folder": str(p.folder),
+            "output_dir": str(p.resolve(p.config.output_dir)),
             "game": {"away": g.away, "home": g.home, "date": g.date, "final": g.is_final,
                      "away_score": g.final_away, "home_score": g.final_home} if g else None,
             "moments": items,
@@ -82,6 +138,8 @@ class App:
         }
 
     def export(self):
+        if self.project is None:
+            raise ValueError("No game is open")
         if self.job.running:
             return
         job = self.job = ExportJob()
@@ -165,12 +223,27 @@ def make_handler(app: App):
         def do_GET(self):
             url = urlparse(self.path)
             p = url.path
+            if p == "/favicon.ico":
+                return self.send_file(WEB / "icon.svg")
             if p in ("/", "/index.html"):
                 return self.send_file(WEB / "index.html")
             if p.startswith("/static/"):
                 f = (WEB / unquote(p[len("/static/"):])).resolve()
                 if WEB in f.parents:
                     return self.send_file(f)
+                return self.send_error(HTTPStatus.NOT_FOUND)
+            if p == "/api/ping":
+                app.last_ping = time.time()
+                return self.send_json({"ok": True})
+            if p.startswith("/api/schedule"):
+                from urllib.parse import parse_qs
+                from .feed import fetch_schedule
+                q = parse_qs(url.query)
+                try:
+                    return self.send_json({"games": fetch_schedule(q.get("date", [""])[0], q.get("sports", ["1,11"])[0])})
+                except Exception as e:
+                    return self.send_json({"error": f"Couldn't load the schedule ({e}). Check the internet connection, or use a play-by-play file."}, 400)
+            if app.project is None and (p in ("/video",) or p.startswith("/output/")):
                 return self.send_error(HTTPStatus.NOT_FOUND)
             if p == "/video":
                 return self.send_file(app.project.resolve(app.project.config.video))
@@ -190,6 +263,22 @@ def make_handler(app: App):
             p = urlparse(self.path).path
             try:
                 data = self.body_json()
+                if p == "/api/pick":
+                    return self.send_json({"path": pick_file(data.get("kind", "video"))})
+                if p == "/api/new":
+                    app.new_project(data)
+                    return self.send_json(app.state())
+                if p == "/api/open":
+                    app.open_project(data["folder"])
+                    return self.send_json(app.state())
+                if p == "/api/close":
+                    app.close_project()
+                    return self.send_json(app.state())
+                if p == "/api/reveal":
+                    reveal(data.get("path") or (str(app.project.folder) if app.project else ""))
+                    return self.send_json({"ok": True})
+                if app.project is None:
+                    return self.send_json({"error": "No game is open"}, status=400)
                 if p == "/api/decide":
                     changes = {k: data[k] for k in ("keep", "trim_in", "trim_out", "note") if k in data}
                     app.project.decide(str(data["key"]), **changes)
@@ -210,12 +299,60 @@ def make_handler(app: App):
     return Handler
 
 
-def serve(project: Project, port: int = 8765, open_browser: bool = True):
-    project.refresh()
+def pick_file(kind: str) -> str:
+    """Show the normal Windows/Mac 'Open file' box. Runs in its own process so it can't freeze the app."""
+    import subprocess
+    import sys
+    import tempfile
+    cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "recap"]
+    fd, out = tempfile.mkstemp(suffix=".txt")
+    os.close(fd)
+    try:
+        r = subprocess.run([*cmd, "pick", kind, out], timeout=600)
+        if r.returncode != 0:
+            raise RuntimeError("The file picker couldn't open")
+        return Path(out).read_text(encoding="utf-8").strip()
+    finally:
+        try:
+            os.remove(out)
+        except OSError:
+            pass
+
+
+def reveal(path: str):
+    """Open a folder (or the folder holding a file) in Explorer/Finder."""
+    import subprocess
+    import sys
+    if not path:
+        return
+    q = Path(path)
+    if os.name == "nt":
+        if q.is_file():
+            subprocess.Popen(["explorer", "/select,", str(q)])
+        else:
+            os.startfile(str(q))  # type: ignore[attr-defined]
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", str(q)] if q.is_file() else ["open", str(q)])
+    else:
+        subprocess.Popen(["xdg-open", str(q if q.is_dir() else q.parent)])
+
+
+def start_server(app: App, port: int = 8765) -> ThreadingHTTPServer:
+    for p in (port, 0):
+        try:
+            return ThreadingHTTPServer(("127.0.0.1", p), make_handler(app))
+        except OSError:
+            continue
+    raise RuntimeError("Couldn't start the app's local server")
+
+
+def serve(project: Project | None, port: int = 8765, open_browser: bool = True):
+    if project is not None:
+        project.refresh()
     app = App(project)
     app.start_live_refresh()
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
-    url = f"http://127.0.0.1:{port}/"
+    httpd = start_server(app, port)
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"VXI Recap is running. Open {url} (press Ctrl+C here to stop).")
     if open_browser:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()

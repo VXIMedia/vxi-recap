@@ -4,19 +4,68 @@
 <meta charset="utf-8">
 <title>VXI Recap</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/icon.svg">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header>
   <div class="brand">VXI <span>Recap</span></div>
-  <div id="scoreline">Loading…</div>
-  <div class="header-actions">
+  <button id="backBtn" class="ghost hidden" title="Back to all games">← Games</button>
+  <div id="scoreline"></div>
+  <div class="header-actions game-only hidden">
+    <button id="folderBtn" class="ghost" title="Open this game's folder">Open folder</button>
     <label class="toggle"><input type="checkbox" id="showAll"> Show every play</label>
     <button id="refreshBtn" class="ghost" title="Reload play-by-play">Refresh plays</button>
   </div>
 </header>
 
-<main>
+<section id="home" class="hidden">
+  <div class="home-wrap">
+    <div class="home-col">
+      <h1>New game</h1>
+      <div class="field">
+        <label>Game recording</label>
+        <div class="row"><input id="nVideo" placeholder="The program recording (MP4 or MOV)"><button data-pick="video">Browse…</button></div>
+      </div>
+      <div class="field">
+        <label>Which game?</label>
+        <div class="tabs">
+          <button class="tab active" data-src="list">Pick from schedule</button>
+          <button class="tab" data-src="file">Play-by-play file</button>
+        </div>
+        <div id="srcList">
+          <div class="row">
+            <input id="nDate" type="date">
+            <select id="nLevel"><option value="11">Triple-A</option><option value="1">MLB</option><option value="1,11,12,13,14">All pro levels</option></select>
+            <button id="loadGames">Show games</button>
+          </div>
+          <div id="gameList" class="game-list"></div>
+        </div>
+        <div id="srcFile" class="hidden">
+          <div class="row"><input id="nFeed" placeholder="Saved play-by-play .json"><button data-pick="json">Browse…</button></div>
+        </div>
+      </div>
+      <details class="field">
+        <summary>More options</summary>
+        <label>Game name</label>
+        <input id="nTitle" placeholder="Filled in when you pick a game">
+        <label>Recording start time (UTC, optional)</label>
+        <input id="nStart" placeholder="e.g. 2026-07-04T02:04:00Z. Leave blank and use Sync instead.">
+        <label>Export as</label>
+        <select id="nContainer"><option value="mp4">MP4</option><option value="mov">MOV</option></select>
+      </details>
+      <button id="createBtn" class="primary">Start recap</button>
+      <div id="newError" class="error"></div>
+    </div>
+    <div class="home-col">
+      <h1>Recent games</h1>
+      <div id="recent"></div>
+      <p class="hint" id="libraryPath"></p>
+    </div>
+  </div>
+</section>
+
+<main id="workspace" class="hidden">
   <section id="listPane">
     <div id="counts"></div>
     <div id="list"></div>

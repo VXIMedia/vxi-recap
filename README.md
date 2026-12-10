@@ -20,22 +20,27 @@ approves clips with a few clicks; nobody has to touch the replay system.
 It uses the NVIDIA graphics card for encoding when it can, and falls back to
 the processor when it can't.
 
-## Setting up a Windows PC (one time)
+## Installing on the Windows PC
 
-1. Install **Python 3.11 or newer** from python.org. Tick *Add python.exe to PATH*.
-2. Download **ffmpeg** (free) from https://www.gyan.dev/ffmpeg/builds/
-   ("release full" zip). Unzip it and rename the folder to `ffmpeg` inside
-   this app's folder, so that `ffmpeg\bin\ffmpeg.exe` exists.
-3. That's it. Nothing else to install.
+Download **VXI Recap.exe** (built automatically by GitHub every time the code
+changes: repo > Actions > "Build Windows app" > latest run > VXI-Recap-Windows).
+Put it anywhere, for example the Desktop, and double-click it. Python and
+ffmpeg are already inside; there is nothing else to install. Windows may warn
+the first time because the app isn't signed: click *More info* > *Run anyway*.
 
 ## Using it
 
-- Double-click **Recap.bat** and answer the questions (recording file,
-  play-by-play file or game id, optional recording start time, a name).
-- The Producer screen opens in the browser.
-- If the recording start time wasn't given, line the video up once: click any
-  play, scrub to the moment of its pitch, press **Sync to this pitch**.
-- To reopen a project later, drag its folder (inside `projects`) onto Recap.bat.
+1. Double-click **VXI Recap**. It opens in its own window.
+2. **New game**: Browse to the recording, then pick the game from the
+   schedule (date + level > Show games > click the game), or use a saved
+   play-by-play file. Press **Start recap**.
+3. If you didn't enter the recording start time, line the video up once:
+   click any play, scrub to the moment of its pitch, press **Sync to this pitch**.
+4. Keep or drop plays, nudge starts and ends, then **Build recap videos**.
+5. **Open folder** shows the finished files. **Games** goes back to the start
+   screen, where recent games can be reopened.
+
+Games are saved in `Documents\VXI Recap\Games`.
 
 Keyboard: ↑ ↓ pick a play · K keep · D drop · Space play the clip.
 
@@ -56,6 +61,7 @@ the team or league.
 
 ## For developers
 
+    python -m recap                 # open the app window
     python -m recap new FOLDER --video program.mp4 --feed game.json [--recording-start 2026-07-04T02:04:00Z]
     python -m recap open FOLDER
     python -m recap export FOLDER

@@ -44,3 +44,28 @@ button.primary { background: var(--cognac); font-weight: 700; padding: 11px 20px
 #outputs a { display: inline-block; color: var(--wheat); margin: 3px 12px 3px 0; }
 #exportLog { max-height: 180px; overflow: auto; background: #0c0c0c; color: var(--nickel); padding: 8px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
 #exportLog:empty { display: none; }
+
+/* start screen */
+#home { flex: 1; overflow-y: auto; }
+.home-wrap { display: grid; grid-template-columns: minmax(420px, 1.2fr) 1fr; gap: 40px; padding: 28px 36px; max-width: 1400px; }
+h1 { font-size: 22px; margin: 0 0 18px; color: var(--cloud); }
+.field { margin-bottom: 18px; }
+.field > label, details label { display: block; color: var(--nickel); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; margin: 10px 0 6px; }
+.row { display: flex; gap: 8px; }
+input, select { background: #1b2029; color: var(--cloud); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font: inherit; }
+.row input { flex: 1; }
+details input, details select { width: 100%; }
+summary { cursor: pointer; color: var(--nickel); }
+.tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+.tab { background: transparent; border: 1px solid var(--line); }
+.tab.active { background: var(--denim); border-color: var(--wheat); }
+.game-list { margin-top: 10px; max-height: 300px; overflow-y: auto; }
+.game { display: flex; justify-content: space-between; padding: 9px 12px; margin: 4px 0; border-radius: 8px; background: #1b2029; cursor: pointer; border: 1px solid transparent; }
+.game:hover { border-color: var(--line); }
+.game.selected { border-color: var(--wheat); background: #262d39; }
+.game small { color: var(--nickel); }
+.recent { padding: 12px 14px; margin: 6px 0; border-radius: 8px; background: #1b2029; cursor: pointer; border: 1px solid transparent; }
+.recent:hover { border-color: var(--wheat); }
+.recent small { color: var(--nickel); display: block; margin-top: 2px; }
+.error { color: #ff8a7a; margin-top: 10px; min-height: 1.2em; }
+.empty { color: var(--nickel); padding: 12px 0; }
