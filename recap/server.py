@@ -293,7 +293,7 @@ def make_handler(app: App):
                 if app.project is None:
                     return self.send_json({"error": "No game is open"}, status=400)
                 if p == "/api/decide":
-                    changes = {k: data[k] for k in ("keep", "trim_in", "trim_out", "note", "star") if k in data}
+                    changes = {k: data[k] for k in ("keep", "trim_in", "trim_out", "note", "star", "caption", "caption_on") if k in data}
                     app.project.decide(str(data["key"]), **changes)
                     return self.send_json(app.state())
                 if p == "/api/sync":

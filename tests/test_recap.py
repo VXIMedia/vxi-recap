@@ -132,3 +132,18 @@ def test_low_stakes_runs_get_quick_clips():
             assert (m.clip_end - m.clip_start).total_seconds() <= quick_clip_seconds(m.play) + 0.01
             if m.play.event_type == "home_run":
                 assert m.skip
+
+
+def test_captions():
+    from recap.captions import caption_for, last_name
+    from recap.feed import Play
+    hr = Play(index=1, inning=8, half="bottom", event="Home Run", event_type="home_run", description="",
+              batter="Kyren Teodosio", pitcher="A. B", start=None, end=None, away_score=8, home_score=12, rbi=2,
+              is_scoring=True)
+    assert caption_for(hr, ["2 RBI"]) == "TEODOSIO · 2-RUN HOME RUN"
+    assert caption_for(hr, ["2 RBI", "takes the lead"]) == "TEODOSIO · GO-AHEAD 2-RUN HOME RUN"
+    assert last_name("Samy Natera Jr.") == "NATERA JR."
+    k = Play(index=2, inning=8, half="top", event="Strikeout", event_type="strikeout", description="",
+             batter="Ben Smith", pitcher="Jake Windish", start=None, end=None, away_score=8, home_score=8,
+             outs_after=3, bases_before=3)
+    assert caption_for(k, []) == "WINDISH · STRIKES OUT SMITH TO END THE THREAT"

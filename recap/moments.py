@@ -72,6 +72,8 @@ class Moment:
     wp_after: float = 0.5
     weight: float = 0.0           # ranking value for optional plays
     skip: tuple[float, float] | None = None  # jump-cut: leave out this stretch (seconds from clip start)
+    caption: str = ""             # play graphic text, e.g. "TEODOSIO · 2-RUN HOME RUN"
+    caption_on: bool = True
 
     @property
     def key(self) -> str:
@@ -95,6 +97,8 @@ class Moment:
             "wp_before": round(self.wp_before, 3),
             "wp_after": round(self.wp_after, 3),
             "skip": list(self.skip) if self.skip else None,
+            "caption": self.caption,
+            "caption_on": self.caption_on,
         }
 
 
@@ -219,6 +223,8 @@ def find_moments(game: Game, settings: Settings | None = None) -> list[Moment]:
                    must=r["must"], swing=r["swing"], wp_before=r["before"], wp_after=r["after"],
                    weight=r["weight"])
         m.keep = m.must or r["weight"] >= s.big_swing
+        from .captions import caption_for
+        m.caption = caption_for(play, m.reasons)
         out.append(m)
     if s.style == "highlights":
         pick_highlights(out, s)

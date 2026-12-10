@@ -88,19 +88,23 @@ class Project:
                 m.trim_out = float(d.get("trim_out", 0))
                 m.note = d.get("note", "")
                 m.star = bool(d.get("star", False))
+                if d.get("caption"):
+                    m.caption = d["caption"]
+                m.caption_on = bool(d.get("caption_on", True))
         with self.lock:
             self.game, self.moments = game, moments
 
     def decide(self, key: str, **changes) -> Moment:
         with self.lock:
             m = next(m for m in self.moments if m.key == key)
-            for k in ("keep", "trim_in", "trim_out", "note", "star"):
+            for k in ("keep", "trim_in", "trim_out", "note", "star", "caption", "caption_on"):
                 if k in changes:
                     setattr(m, k, changes[k])
             if changes.get("star"):
                 m.keep = True
             self.config.decisions[key] = {
                 "keep": m.keep, "trim_in": m.trim_in, "trim_out": m.trim_out, "note": m.note, "star": m.star,
+                "caption": m.caption, "caption_on": m.caption_on,
             }
             self.save()
             return m
