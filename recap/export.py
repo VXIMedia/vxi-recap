@@ -150,6 +150,11 @@ class Exporter:
         self.ext = "mov" if project.config.container == "mov" else "mp4"
         # The end-of-game highlights get a voice-over in the post-game show, so they're silent
         # (a silent track is kept so playout gear still sees audio).
+        self.kit = None
+        if project.settings().style == "highlights" and project.config.graphics is not False:
+            from .graphics import Kit, find_graphics_folder
+            gf = find_graphics_folder(project.config.graphics_folder)
+            self.kit = Kit(gf) if gf else None
         mute = project.config.mute_audio
         self.mute = (project.settings().style == "highlights") if mute is None else bool(mute)
 
@@ -213,6 +218,55 @@ class Exporter:
              "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
              "-t", f"{d}", "-vf", vf, *self._common_out(), str(dest)])
 
+    def overlays_for(self, m, pieces: list[tuple[float, float]], tmp: Path) -> list[list]:
+        """Score box over the bug (flips when the run scores) and the play graphic."""
+        from .moments import half_label
+        game = self.p.game
+        idx = next((k for k, pl in enumerate(game.plays) if pl.index == m.play.index), 0)
+        prev = game.plays[idx - 1] if idx > 0 else None
+        before = (prev.away_score, prev.home_score) if prev else (0, 0)
+        after = (m.play.away_score, m.play.home_score)
+        inning = half_label(m.play.inning, m.play.half).replace("BOTTOM", "BOT")
+        out: list[list] = [[] for _ in pieces]
+
+        def box(score: tuple[int, int]) -> Path:
+            name = f"score_{score[0]}_{score[1]}_{m.play.inning}{m.play.half[0]}.png"
+            dest = tmp / name
+            if not dest.exists():
+                self.kit.score_box(dest, tmp, game.away_short, game.home_short, game.away_abbr, game.home_abbr,
+                                   score[0], score[1], inning)
+            return dest
+
+        bx, by = 76, 65
+        pitch = self.p.video_time(m.play.decisive_time) or pieces[0][0]
+        hr_sequence = m.play.event_type == "home_run" and len(pieces) == 3
+        if self.p.config.score_box is not False:
+            if before == after:
+                for n, (a, b) in enumerate(pieces):
+                    out[n].append((box(after), bx, by, 0, b - a))
+            elif hr_sequence:
+                for n, (a, b) in enumerate(pieces):
+                    out[n].append((box(before if n < 2 else after), bx, by, 0, b - a))
+            else:
+                from .moments import quick_clip_seconds
+                flip = pitch + max(4.0, quick_clip_seconds(m.play) - 3.0)
+                for n, (a, b) in enumerate(pieces):
+                    if n == 0:
+                        out[n].append((box(before), bx, by, 0, max(0, flip - a)))
+                        out[n].append((box(after), bx, by, max(0, flip - a), b - a))
+                    else:
+                        out[n].append((box(after), bx, by, 0, b - a))
+        if m.caption_on and m.caption:
+            team = self.p.game.away_abbr if m.play.half == "top" else self.p.game.home_abbr
+            if m.play.event_type in ("strikeout", "strikeout_double_play", "grounded_into_double_play", "double_play"):
+                team = self.p.game.home_abbr if m.play.half == "top" else self.p.game.away_abbr  # the defense
+            png, x, y = self.kit.lower_third(tmp / f"l3_{m.key}.png", tmp, m.caption, team)
+            n = len(pieces) - 1 if hr_sequence else 0
+            a, b = pieces[n]
+            t0 = 0.5 if hr_sequence else max(0.0, pitch + 2.5 - a)
+            out[n].append((png, x, y, t0, min(b - a - 0.3, t0 + 4.0)))
+        return out
+
     def with_replay(self, m, s: float, e: float) -> list[tuple[float, float]] | None:
         """Live play + the replay that aired. Home runs: live swing and the ball leaving,
         the swing replay, then the batter reaching home and the high-fives."""
@@ -229,7 +283,9 @@ class Exporter:
         if rp is None:
             self.log("    no aired replay found, using the live play only")
             return None
-        a1 = (rp.angle1[0], min(rp.angle1[1], rp.angle1[0] + 6.0))
+        # Home-run swing replays run ~2.5-3 s before a soft dissolve to the wide angle (May 24).
+        cap = 3.0 if m.play.event_type == "home_run" else 6.0
+        a1 = (rp.angle1[0], min(rp.angle1[1], rp.angle1[0] + cap))
         self.log(f"    replay found {rp.start - pitch:+.1f}s to {rp.end - pitch:+.1f}s after the pitch; angle 1 {a1[0] - pitch:+.1f}s")
         if m.play.event_type == "home_run":
             trot_end = min(pitch + 28.0, rp.start - 0.3)
@@ -247,7 +303,9 @@ class Exporter:
                 *self._common_out(), str(dest)]
         run(cmd)
 
-    def cut(self, start: float, end: float, dest: Path) -> None:
+    def cut(self, start: float, end: float, dest: Path, overlays: list | None = None) -> None:
+        """Cut start..end from the recording. overlays: [(png, x, y, t_from, t_to)] in 1920x1080
+        canvas pixels and seconds from the start of this piece."""
         i = self.info
         vf = []
         if i.interlaced:
@@ -257,11 +315,28 @@ class Exporter:
         silent = not i.has_audio or self.mute
         if silent:
             cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
-        cmd += ["-t", f"{end - start:.3f}", "-vf", ",".join(vf)]
-        if not silent:
-            cmd += ["-af", f"afade=t=in:d=0.15,afade=t=out:st={max(0, end - start - 0.2):.2f}:d=0.2"]
+        overlays = [o for o in (overlays or []) if o[4] > o[3]]
+        first_png = 2 if silent else 1
+        for o in overlays:
+            cmd += ["-i", str(o[0])]
+        cmd += ["-t", f"{end - start:.3f}"]
+        if overlays:
+            sx, sy = i.width / 1920, i.height / 1080
+            chain, last = [f"[0:v]{','.join(vf)}[v0]"], "v0"
+            for k, (png, x, y, t0, t1) in enumerate(overlays):
+                idx = first_png + k
+                scale = f"scale=iw*{sx:.4f}:ih*{sy:.4f}," if (sx, sy) != (1, 1) else ""
+                chain.append(f"[{idx}:v]{scale}format=rgba[p{k}]")
+                chain.append(f"[{last}][p{k}]overlay={int(x * sx)}:{int(y * sy)}:"
+                             f"enable='between(t,{t0:.2f},{t1:.2f})'[v{k + 1}]")
+                last = f"v{k + 1}"
+            cmd += ["-filter_complex", ";".join(chain), "-map", f"[{last}]"]
         else:
-            cmd += ["-map", "0:v:0", "-map", "1:a:0", "-shortest"]
+            cmd += ["-vf", ",".join(vf), "-map", "0:v:0"]
+        if not silent:
+            cmd += ["-map", "0:a:0", "-af", f"afade=t=in:d=0.15,afade=t=out:st={max(0, end - start - 0.2):.2f}:d=0.2"]
+        else:
+            cmd += ["-map", "1:a:0", "-shortest"]
         cmd += [*self._common_out(), str(dest)]
         run(cmd)
 
@@ -324,9 +399,10 @@ class Exporter:
                         pieces = [(s, s + m.skip[0]), (s + m.skip[1], e)]  # jump-cut the middle
                     if not packages and m.replay_on:
                         pieces = self.with_replay(m, s, e) or pieces
+                    ovs = self.overlays_for(m, pieces, tmp) if (self.kit and not packages) else [[] for _ in pieces]
                     for n, (a, b) in enumerate(pieces):
                         seg = tmp / f"clip_{int(m.key):04d}_{n}.{self.ext}"
-                        self.cut(a, b, seg)
+                        self.cut(a, b, seg, ovs[n])
                         parts.append(seg)
                 if len(parts) <= (1 if packages else 0):
                     continue

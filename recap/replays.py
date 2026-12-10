@@ -74,6 +74,12 @@ WIPE_SECONDS = 2.0  # Bees wipe + gold flash at the start of every replay (May 2
 def _split_angles(video: str, r_start: float, r_end: float) -> Replay:
     thumbs = _frames(video, r_start, r_end - r_start, "null", 32, 18)
     cuts = [r_start + k / FPS for k in range(1, len(thumbs)) if _diff(thumbs[k], thumbs[k - 1]) > 20]
+    # Soft dissolves between angles: no single big jump, but the picture changes a lot over ~1 s.
+    span = max(2, int(FPS))
+    for k in range(span, len(thumbs)):
+        if _diff(thumbs[k], thumbs[k - span]) > 28 and max(_diff(thumbs[j], thumbs[j - 1]) for j in range(k - span + 1, k + 1)) <= 20:
+            cuts.append(r_start + (k - span / 2) / FPS)
+    cuts.sort()
     a1_start = r_start + WIPE_SECONDS
     later = [c for c in cuts if a1_start + 1.5 <= c <= r_end - 1.0]
     # Angle boundaries after the wipe, at least 2 s apart.

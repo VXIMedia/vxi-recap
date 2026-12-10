@@ -31,6 +31,9 @@ class ProjectConfig:
     title_seconds: float = 2.5
     mute_audio: bool | None = None     # None = silent for highlights, game audio for packages
     card_folder: str | None = None
+    graphics_folder: str | None = None # the MiLB graphics package (same folder as vxi-graphics)
+    graphics: bool | None = None       # False turns the score box and play graphics off
+    score_box: bool | None = None      # False: no score box over the bug
     bug_box: list | None = None        # score bug position (x, y, w, h on 1920x1080); default Bally/MiLB     # ready-made inning cards, e.g. "TOP 1ST INNING.mov"
     encoder: str = "auto"              # auto, h264_nvenc, libx264
     container: str = "mp4"             # mp4 or mov

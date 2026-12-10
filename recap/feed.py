@@ -98,6 +98,10 @@ class Game:
     final_away: int = 0
     final_home: int = 0
     is_final: bool = False
+    away_abbr: str = ""
+    home_abbr: str = ""
+    away_short: str = ""
+    home_short: str = ""
 
 
 def load_feed_file(path: str | Path) -> dict:
@@ -196,6 +200,10 @@ def parse_game(feed: dict) -> Game:
         final_away=final_away,
         final_home=final_home,
         is_final=status == "Final",
+        away_abbr=teams.get("away", {}).get("abbreviation", ""),
+        home_abbr=teams.get("home", {}).get("abbreviation", ""),
+        away_short=teams.get("away", {}).get("shortName") or teams.get("away", {}).get("locationName") or away,
+        home_short=teams.get("home", {}).get("shortName") or teams.get("home", {}).get("locationName") or home,
     )
 
 
