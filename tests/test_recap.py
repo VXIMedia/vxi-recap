@@ -104,6 +104,18 @@ def test_highlights_fit_the_target_length():
         kept = [m for m in ms if m.keep]
         total = sum((m.clip_end - m.clip_start).total_seconds() for m in kept)
         assert 0 < total <= target
-        assert all((m.clip_end - m.clip_start).total_seconds() <= 25 for m in kept)
+        assert all((m.clip_end - m.clip_start).total_seconds() <= 32 for m in kept)
     ms = find_moments(game(), Settings(style="highlights", target_seconds=60))
     assert any(m.keep and m.play.event_type == "home_run" for m in ms)
+
+
+def test_highlights_end_on_last_play_and_cap_half_innings():
+    from recap.moments import Settings, half_key, HALF_INNING_MAX
+    ms = find_moments(game(), Settings(style="highlights", target_seconds=600))
+    assert ms[-1].keep  # walk-off / final out always makes it
+    per_half = {}
+    for m in ms:
+        if m.keep:
+            per_half.setdefault(half_key(m), []).append((m.clip_end - m.clip_start).total_seconds())
+    for clips in per_half.values():
+        assert len(clips) == 1 or sum(clips) <= HALF_INNING_MAX

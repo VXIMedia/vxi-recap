@@ -127,7 +127,7 @@ def score_play(play: Play, prev: Play | None, is_last: bool, game: Game) -> tupl
 
 # How long after the pitch a highlight clip keeps rolling, by kind of play.
 AFTER_PITCH = {
-    "home_run": 14, "triple": 12, "double": 10, "single": 8, "sac_fly": 9, "field_error": 9,
+    "home_run": 22, "triple": 12, "double": 10, "single": 8, "sac_fly": 9, "field_error": 9,
     "double_play": 9, "grounded_into_double_play": 9, "strikeout_double_play": 8, "triple_play": 12,
     "strikeout": 4.5, "walk": 4, "hit_by_pitch": 6,
 }
@@ -182,7 +182,11 @@ def half_key(m: Moment) -> tuple[int, int]:
     return (m.play.inning, 0 if m.play.half == "top" else 1)
 
 
-def fit_to_length(moments: list[Moment], target: float, card_seconds: float = CARD_SECONDS) -> None:
+HALF_INNING_MAX = 45.0  # like the 6-17 example: no half-inning segment runs much past 45 s
+
+
+def fit_to_length(moments: list[Moment], target: float, card_seconds: float = CARD_SECONDS,
+                  half_max: float = HALF_INNING_MAX) -> None:
     """Pick plays for the highlights video so it fits the target length.
 
     Like an editor would: every half-inning where runs scored gets its biggest play first,
@@ -192,21 +196,24 @@ def fit_to_length(moments: list[Moment], target: float, card_seconds: float = CA
     for m in moments:
         m.keep = False
     budget = target
-    halves_used: set[tuple[int, int]] = set()
+    half_time: dict[tuple[int, int], float] = {}
 
     def take(m: Moment) -> bool:
         nonlocal budget
-        cost = (m.clip_end - m.clip_start).total_seconds()
-        if half_key(m) not in halves_used:
-            cost += card_seconds
-        if cost > budget:
+        clip = (m.clip_end - m.clip_start).total_seconds()
+        k = half_key(m)
+        cost = clip + (0 if k in half_time else card_seconds)
+        if cost > budget or (k in half_time and half_time[k] + clip > half_max):
             return False
         m.keep = True
         budget -= cost
-        halves_used.add(half_key(m))
+        half_time[k] = half_time.get(k, 0) + clip
         return True
 
     usable = [m for m in moments if m.clip_start and m.clip_end]
+    # Always end on the last play of a finished game (final out or walk-off).
+    if usable and any("final out" in r or "walk-off" in r for r in usable[-1].reasons):
+        take(usable[-1])
     best_scoring: dict[tuple[int, int], Moment] = {}
     for m in usable:
         if m.play.is_scoring:
