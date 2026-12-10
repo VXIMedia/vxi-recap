@@ -29,6 +29,7 @@ class ProjectConfig:
     output_dir: str = "output"
     font_file: str | None = None       # font for the inning title cards
     title_seconds: float = 2.5
+    card_folder: str | None = None     # ready-made inning cards, e.g. "TOP 1ST INNING.mov"
     encoder: str = "auto"              # auto, h264_nvenc, libx264
     container: str = "mp4"             # mp4 or mov
     settings: dict = field(default_factory=dict)

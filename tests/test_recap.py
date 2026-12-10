@@ -104,6 +104,6 @@ def test_highlights_fit_the_target_length():
         kept = [m for m in ms if m.keep]
         total = sum((m.clip_end - m.clip_start).total_seconds() for m in kept)
         assert 0 < total <= target
-        assert all((m.clip_end - m.clip_start).total_seconds() <= 20 for m in kept)
+        assert all((m.clip_end - m.clip_start).total_seconds() <= 25 for m in kept)
     ms = find_moments(game(), Settings(style="highlights", target_seconds=60))
     assert any(m.keep and m.play.event_type == "home_run" for m in ms)

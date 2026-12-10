@@ -16,11 +16,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from .moments import inning_label
+from .moments import CARD_SECONDS, half_label, inning_label
 from .project import Project
 
 Log = Callable[[str], None]
 
+BOLD_ITALIC_FONTS = [
+    "C:/Windows/Fonts/arialbi.ttf", "C:/Windows/Fonts/segoeuiz.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf",
+    "/usr/share/fonts/truetype/freefont/FreeSansBoldOblique.ttf",
+]
 WINDOWS_FONTS = ["C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/arial.ttf"]
 
 
@@ -171,6 +176,50 @@ class Exporter:
              "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
              "-t", f"{d}", "-vf", vf, *self._common_out(), str(dest)])
 
+    def inning_card(self, inning: int, half: str, dest: Path, tmp: Path) -> None:
+        """Half-inning card ("TOP 1ST INNING"). Uses a ready-made card from the card folder when
+        one exists (e.g. "TOP 1ST INNING.mov"), otherwise draws one."""
+        label = half_label(inning, half)
+        folder = self.p.config.card_folder
+        if folder:
+            for f in Path(self.p.resolve(folder)).glob("*"):
+                if f.stem.strip().upper() == label and f.suffix.lower() in (".mov", ".mp4", ".mxf", ".m4v"):
+                    return self.reencode(f, dest)
+        i = self.info
+        d = CARD_SECONDS
+        bi = next((f for f in BOLD_ITALIC_FONTS if Path(f).exists()), None)
+        font = f"fontfile='{ff_path(bi)}'" if bi else font_option(self.p)
+        tl, tg = tmp / f"lbl_{dest.stem}.txt", tmp / f"ghost_{dest.stem}.txt"
+        tl.write_text(label, encoding="utf-8")
+        tg.write_text(inning_label(inning).split()[0].upper(), encoding="utf-8")
+        big, size = int(i.height * 0.55), int(i.height * 0.085)
+        vf = ",".join([
+            # big outlined ghost number drifting slowly behind
+            f"drawtext={font}:textfile='{ff_path(tg)}':fontsize={big}:fontcolor=white@0.0:borderw=4:"
+            f"bordercolor=0x5fd3f3@0.28:x=(w-text_w)/2+60-40*t:y=(h-text_h)/2",
+            # accent bar that wipes in
+            f"drawbox=x=(iw-iw*0.42)/2:y=ih*0.60:w=iw*0.42*min(1\\,t/0.35):h=6:color=0x5fd3f3:t=fill",
+            # label sliding in from the left
+            f"drawtext={font}:textfile='{ff_path(tl)}':fontsize={size}:fontcolor=white:shadowcolor=0x1aa7d6:"
+            f"shadowx=4:shadowy=4:x=(w-text_w)/2-max(0\\,0.3-t)*2400:y=(h-text_h)/2",
+            f"fade=t=in:st=0:d=0.15", f"fade=t=out:st={d - 0.2:.2f}:d=0.2",
+        ])
+        run([ffmpeg_bin(), "-y", "-v", "error",
+             "-f", "lavfi", "-i", f"gradients=s={i.width}x{i.height}:r={i.fps}:d={d}:c0=0x08122b:c1=0x0d3d66:c2=0x08122b:x0=0:y0=0:x1={i.width}:y1={i.height}:nb_colors=3:speed=0.01",
+             "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+             "-t", f"{d}", "-vf", vf, *self._common_out(), str(dest)])
+
+    def reencode(self, src: Path, dest: Path) -> None:
+        """Bring a ready-made card to the same size, frame rate and audio as the clips."""
+        i = self.info
+        has_audio = probe(src).has_audio
+        cmd = [ffmpeg_bin(), "-y", "-v", "error", "-i", str(src)]
+        if not has_audio:
+            cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
+        cmd += ["-vf", f"scale={i.width}:{i.height}:force_original_aspect_ratio=decrease,pad={i.width}:{i.height}:(ow-iw)/2:(oh-ih)/2",
+                *self._common_out(), str(dest)]
+        run(cmd)
+
     def cut(self, start: float, end: float, dest: Path) -> None:
         i = self.info
         vf = []
@@ -216,18 +265,25 @@ class Exporter:
             tmp = Path(td)
             full_parts: list[Path] = []
             final = "FINAL" if game.is_final else "THROUGH " + inning_label(max(by_inning)).upper()
-            opener = tmp / f"opener.{self.ext}"
-            self.title_card([f"{game.away}  {game.final_away}   -   {game.home}  {game.final_home}", final], opener, tmp)
-            full_parts.append(opener)
-
             packages = p.settings().style == "packages"
+            if packages:
+                opener = tmp / f"opener.{self.ext}"
+                self.title_card([f"{game.away}  {game.final_away}   -   {game.home}  {game.final_home}", final], opener, tmp)
+                full_parts.append(opener)
+
             for inning in sorted(by_inning):
                 parts = []
                 if packages:
                     card = tmp / f"card_{inning:02d}.{self.ext}"
                     self.title_card([inning_label(inning)], card, tmp)
                     parts.append(card)
+                last_half = None
                 for m in by_inning[inning]:
+                    if not packages and m.play.half != last_half:
+                        last_half = m.play.half
+                        card = tmp / f"card_{inning:02d}_{m.play.half}.{self.ext}"
+                        self.inning_card(inning, m.play.half, card, tmp)
+                        parts.append(card)
                     s, e = p.clip_times(m)
                     if self.info.duration and s >= self.info.duration:
                         self.log(f"  skip play {m.key}: not in the recording yet")

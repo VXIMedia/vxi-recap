@@ -141,8 +141,8 @@ def clip_window(play: Play, nxt: Play | None, s: Settings) -> tuple[datetime | N
     if s.style == "highlights":
         start = t - timedelta(seconds=HIGHLIGHT_PRE_ROLL)
         end = t + timedelta(seconds=AFTER_PITCH.get(play.event_type, 8))
-        if play.is_scoring and play.event_type not in ("home_run",):
-            end += timedelta(seconds=2)  # let the run cross the plate
+        if play.is_scoring:
+            end += timedelta(seconds=5)  # runs crossing + the high-fives
         if nxt is not None and nxt.first_pitch_time is not None:
             end = min(end, nxt.first_pitch_time - timedelta(seconds=s.tail_before_next))
         return start, max(end, start + timedelta(seconds=5))
@@ -175,17 +175,52 @@ def find_moments(game: Game, settings: Settings | None = None) -> list[Moment]:
     return out
 
 
-def fit_to_length(moments: list[Moment], target: float, card_seconds: float = 0.0) -> None:
-    """Keep the highest-scoring plays that fit in the target length."""
+CARD_SECONDS = 1.9  # "TOP 1ST INNING" card in front of each half-inning
+
+
+def half_key(m: Moment) -> tuple[int, int]:
+    return (m.play.inning, 0 if m.play.half == "top" else 1)
+
+
+def fit_to_length(moments: list[Moment], target: float, card_seconds: float = CARD_SECONDS) -> None:
+    """Pick plays for the highlights video so it fits the target length.
+
+    Like an editor would: every half-inning where runs scored gets its biggest play first,
+    then the best of the rest (big outs, extra-base hits...) fill the remaining time.
+    Each half-inning used costs one inning card.
+    """
     for m in moments:
         m.keep = False
     budget = target
-    ranked = sorted((m for m in moments if m.score >= 15 and m.clip_start), key=lambda m: -m.score)
-    for m in ranked:
-        length = (m.clip_end - m.clip_start).total_seconds() + card_seconds
-        if length <= budget:
-            m.keep = True
-            budget -= length
+    halves_used: set[tuple[int, int]] = set()
+
+    def take(m: Moment) -> bool:
+        nonlocal budget
+        cost = (m.clip_end - m.clip_start).total_seconds()
+        if half_key(m) not in halves_used:
+            cost += card_seconds
+        if cost > budget:
+            return False
+        m.keep = True
+        budget -= cost
+        halves_used.add(half_key(m))
+        return True
+
+    usable = [m for m in moments if m.clip_start and m.clip_end]
+    best_scoring: dict[tuple[int, int], Moment] = {}
+    for m in usable:
+        if m.play.is_scoring:
+            k = half_key(m)
+            if k not in best_scoring or m.score > best_scoring[k].score:
+                best_scoring[k] = m
+    for m in sorted(best_scoring.values(), key=lambda m: -m.score):
+        take(m)
+    for m in sorted((m for m in usable if not m.keep and m.score >= 20), key=lambda m: -m.score):
+        take(m)
+
+
+def half_label(inning: int, half: str) -> str:
+    return f"{'TOP' if half == 'top' else 'BOTTOM'} {inning_label(inning).upper()}"
 
 
 def inning_label(n: int) -> str:
