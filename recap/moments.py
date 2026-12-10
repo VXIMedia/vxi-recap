@@ -182,7 +182,7 @@ def half_key(m: Moment) -> tuple[int, int]:
     return (m.play.inning, 0 if m.play.half == "top" else 1)
 
 
-HALF_INNING_MAX = 45.0  # like the 6-17 example: no half-inning segment runs much past 45 s
+HALF_INNING_MAX = 48.0  # like the 6-17 example: no half-inning segment runs much past 45 s
 
 
 def fit_to_length(moments: list[Moment], target: float, card_seconds: float = CARD_SECONDS,
@@ -221,6 +221,9 @@ def fit_to_length(moments: list[Moment], target: float, card_seconds: float = CA
             if k not in best_scoring or m.score > best_scoring[k].score:
                 best_scoring[k] = m
     for m in sorted(best_scoring.values(), key=lambda m: -m.score):
+        take(m)
+    # Then the other run-scoring plays, then big non-scoring plays with whatever time is left.
+    for m in sorted((m for m in usable if not m.keep and m.play.is_scoring), key=lambda m: -m.score):
         take(m)
     for m in sorted((m for m in usable if not m.keep and m.score >= 20), key=lambda m: -m.score):
         take(m)
