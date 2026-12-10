@@ -125,9 +125,8 @@ def test_highlights_end_on_last_play_and_cap_half_innings():
 
 
 def test_low_stakes_runs_get_quick_clips():
-    from recap.moments import Settings, SHORT_RUN_SECONDS
+    from recap.moments import Settings, quick_clip_seconds
     ms = find_moments(game(), Settings(style="highlights"))
     for m in ms:
         if m.keep and "quick clip" in m.reasons:
-            assert (m.clip_end - m.clip_start).total_seconds() <= SHORT_RUN_SECONDS + 0.01
-            assert m.play.event_type != "home_run"
+            assert (m.clip_end - m.clip_start).total_seconds() <= quick_clip_seconds(m.play) + 0.01
