@@ -122,3 +122,12 @@ def test_highlights_end_on_last_play_and_cap_half_innings():
             per_half.setdefault(half_key(m), []).append((m.clip_end - m.clip_start).total_seconds())
     for clips in per_half.values():
         assert len(clips) == 1 or sum(clips) <= HALF_INNING_MAX
+
+
+def test_low_stakes_runs_get_quick_clips():
+    from recap.moments import Settings, SHORT_RUN_SECONDS
+    ms = find_moments(game(), Settings(style="highlights"))
+    for m in ms:
+        if m.keep and "quick clip" in m.reasons:
+            assert (m.clip_end - m.clip_start).total_seconds() <= SHORT_RUN_SECONDS + 0.01
+            assert m.play.event_type != "home_run"

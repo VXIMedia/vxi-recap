@@ -235,6 +235,17 @@ def clip_len(m: Moment) -> float:
     return (m.clip_end - m.clip_start).total_seconds() if m.clip_start and m.clip_end else 0.0
 
 
+SHORT_RUN_SECONDS = 8.0  # minor runs: the hit and the run scoring, no reaction
+
+
+def is_low_stakes_run(m: Moment, s: Settings) -> bool:
+    """A run that has to be shown but didn't change much: gets a quick clip."""
+    return (m.play.is_scoring and not m.star and m.weight < s.big_swing
+            and m.play.event_type != "home_run"
+            and not any(r in ("final out", "walk-off", "ties the game", "takes the lead") or "milestone" in r
+                        or r.endswith("cycle") or "strikeout" in r or "HR of the game" in r for r in m.reasons))
+
+
 def pick_highlights(moments: list[Moment], s: Settings) -> None:
     """Choose the plays for the end-of-game video.
 
@@ -262,6 +273,9 @@ def pick_highlights(moments: list[Moment], s: Settings) -> None:
 
     for m in usable:
         if m.must or m.star:
+            if is_low_stakes_run(m, s):
+                m.clip_end = min(m.clip_end, m.clip_start + timedelta(seconds=SHORT_RUN_SECONDS))
+                m.reasons.append("quick clip")
             add(m, enforce_cap=False)
 
     fixed = s.target_seconds and s.target_seconds > 0
