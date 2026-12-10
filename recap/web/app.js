@@ -42,7 +42,12 @@ function render() {
 
   const kept = state.moments.filter((m) => m.keep);
   const secs = kept.reduce((a, m) => a + (m.video_out != null ? m.video_out - m.video_in : 0), 0);
-  $("#counts").textContent = `${kept.length} clips kept · about ${fmt(secs)} of video` +
+  $("#styleSel").value = state.style;
+  $("#lengthSel").value = String(Math.round(state.target_seconds));
+  $("#lengthSel").classList.toggle("hidden", state.style !== "highlights");
+  const over = state.style === "highlights" && secs > state.target_seconds + 5;
+  $("#counts").textContent = `${kept.length} clips kept · ${fmt(secs)} of video` +
+    (state.style === "highlights" ? ` (target ${fmt(state.target_seconds)}${over ? ", over: drop a play or two" : ""})` : "") +
     (state.start_from_file ? " · lined up from the recording's time stamp (use Sync to fine-tune)" : "") +
     (state.refresh_error ? ` · ⚠ couldn't update plays: ${state.refresh_error}` : "");
 
@@ -186,7 +191,7 @@ async function watchExport() {
       const a = document.createElement("a");
       a.href = "/output/" + encodeURIComponent(name);
       a.target = "_blank";
-      a.textContent = name === files[0].split(/[\\/]/).pop() ? "▶ Full game recap" : name;
+      a.textContent = name === files[0].split(/[\\/]/).pop() ? "▶ " + name : name;
       $("#outputs").appendChild(a);
     }
   }
@@ -316,6 +321,12 @@ $("#createBtn").onclick = async () => {
 };
 
 $("#backBtn").onclick = async () => { video.pause(); apply(await api("/api/close", {})); };
+// A new length or style re-picks the plays from scratch.
+async function changeSettings(body) {
+  apply(await api("/api/settings", { ...body, reset_choices: true }));
+}
+$("#styleSel").onchange = () => changeSettings({ style: $("#styleSel").value });
+$("#lengthSel").onchange = () => changeSettings({ target_seconds: Number($("#lengthSel").value) });
 $("#folderBtn").onclick = () => api("/api/reveal", {});
 
 async function load() {

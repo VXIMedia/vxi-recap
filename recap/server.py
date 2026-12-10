@@ -143,6 +143,8 @@ class App:
             "synced": bool(p.config.recording_start) or p.config.synced,
             "start_from_file": p.config.start_from_file,
             "keep_threshold": p.settings().keep_threshold,
+            "style": p.settings().style,
+            "target_seconds": p.settings().target_seconds,
             "live": bool(p.config.game_pk and not p.config.feed_file),
             "refresh_error": self.last_refresh_error,
             "container": p.config.container,
@@ -296,6 +298,17 @@ def make_handler(app: App):
                     return self.send_json(app.state())
                 if p == "/api/sync":
                     app.project.sync_to(str(data["key"]), float(data["video_time"]))
+                    return self.send_json(app.state())
+                if p == "/api/settings":
+                    cfg = app.project.config
+                    if data.get("style") in ("highlights", "packages"):
+                        cfg.settings["style"] = data["style"]
+                    if data.get("target_seconds"):
+                        cfg.settings["target_seconds"] = float(data["target_seconds"])
+                    if data.get("reset_choices"):
+                        cfg.decisions = {}
+                    app.project.save()
+                    app.project.refresh()
                     return self.send_json(app.state())
                 if p == "/api/refresh":
                     app.project.refresh()

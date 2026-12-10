@@ -24,7 +24,8 @@ def test_parse_counts_and_score():
 
 
 def test_home_runs_are_kept_and_walks_are_not():
-    ms = find_moments(game())
+    from recap.moments import Settings
+    ms = find_moments(game(), Settings(style="packages"))
     hrs = [m for m in ms if m.play.event_type == "home_run"]
     assert hrs and all(m.keep for m in hrs)
     assert not any(m.keep for m in ms if m.play.event_type in ("walk", "flyout", "groundout"))
@@ -32,8 +33,9 @@ def test_home_runs_are_kept_and_walks_are_not():
 
 
 def test_clip_covers_replays_and_stops_before_next_pitch():
+    from recap.moments import Settings
     g = game()
-    ms = find_moments(g)
+    ms = find_moments(g, Settings(style="packages"))
     i = next(i for i, m in enumerate(ms) if m.play.event_type == "home_run")
     m, nxt = ms[i], g.plays[i + 1]
     assert m.clip_start < m.play.decisive_time
@@ -93,3 +95,15 @@ def test_library_lists_new_games(tmp_path, monkeypatch):
     assert app.state()["mode"] == "game"
     app.close_project()
     assert app.state()["mode"] == "home"
+
+
+def test_highlights_fit_the_target_length():
+    from recap.moments import Settings
+    for target in (60, 120, 270):
+        ms = find_moments(game(), Settings(style="highlights", target_seconds=target))
+        kept = [m for m in ms if m.keep]
+        total = sum((m.clip_end - m.clip_start).total_seconds() for m in kept)
+        assert 0 < total <= target
+        assert all((m.clip_end - m.clip_start).total_seconds() <= 20 for m in kept)
+    ms = find_moments(game(), Settings(style="highlights", target_seconds=60))
+    assert any(m.keep and m.play.event_type == "home_run" for m in ms)

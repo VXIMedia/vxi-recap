@@ -220,10 +220,13 @@ class Exporter:
             self.title_card([f"{game.away}  {game.final_away}   -   {game.home}  {game.final_home}", final], opener, tmp)
             full_parts.append(opener)
 
+            packages = p.settings().style == "packages"
             for inning in sorted(by_inning):
-                card = tmp / f"card_{inning:02d}.{self.ext}"
-                self.title_card([inning_label(inning)], card, tmp)
-                parts = [card]
+                parts = []
+                if packages:
+                    card = tmp / f"card_{inning:02d}.{self.ext}"
+                    self.title_card([inning_label(inning)], card, tmp)
+                    parts.append(card)
                 for m in by_inning[inning]:
                     s, e = p.clip_times(m)
                     if self.info.duration and s >= self.info.duration:
@@ -235,14 +238,16 @@ class Exporter:
                     self.log(f"  {inning_label(inning)}: {m.play.event} ({m.play.batter})  {s:.1f}s - {e:.1f}s")
                     self.cut(s, e, seg)
                     parts.append(seg)
-                if len(parts) == 1:
+                if len(parts) <= (1 if packages else 0):
                     continue
-                dest = self.out_dir / f"inning_{inning:02d}.{self.ext}"
-                self.concat(parts, dest, tmp)
-                results["innings"].append(str(dest))
+                if packages:
+                    dest = self.out_dir / f"inning_{inning:02d}.{self.ext}"
+                    self.concat(parts, dest, tmp)
+                    results["innings"].append(str(dest))
                 full_parts += parts
 
-            full = self.out_dir / f"recap_full.{self.ext}"
+            name = "recap_full" if packages else "highlights"
+            full = self.out_dir / f"{name}.{self.ext}"
             self.concat(full_parts, full, tmp)
             results["full"] = str(full)
         self.log("Done: " + results["full"])

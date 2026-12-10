@@ -48,8 +48,7 @@ def list_games() -> list[dict]:
             "title": cfg.get("title") or f.name,
             "modified": datetime.fromtimestamp(pj.stat().st_mtime).isoformat(timespec="minutes"),
             "video": cfg.get("video", ""),
-            "has_output": (f / cfg.get("output_dir", "output") / "recap_full.mp4").exists()
-                          or (f / cfg.get("output_dir", "output") / "recap_full.mov").exists(),
+            "has_output": any((f / cfg.get("output_dir", "output")).glob("*.m[po][4v]")),
         })
     out.sort(key=lambda g: g["modified"], reverse=True)
     return out

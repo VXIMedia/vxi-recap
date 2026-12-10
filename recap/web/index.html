@@ -13,6 +13,14 @@
   <button id="backBtn" class="ghost hidden" title="Back to all games">← Games</button>
   <div id="scoreline"></div>
   <div class="header-actions game-only hidden">
+    <select id="styleSel" title="What to build">
+      <option value="highlights">End-of-game highlights</option>
+      <option value="packages">Inning replay packages</option>
+    </select>
+    <select id="lengthSel" title="Highlights length">
+      <option value="180">3 min</option><option value="240">4 min</option>
+      <option value="270">4:30</option><option value="300">5 min</option><option value="420">7 min</option>
+    </select>
     <button id="folderBtn" class="ghost" title="Open this game's folder">Open folder</button>
     <label class="toggle"><input type="checkbox" id="showAll"> Show every play</label>
     <button id="refreshBtn" class="ghost" title="Reload play-by-play">Refresh plays</button>

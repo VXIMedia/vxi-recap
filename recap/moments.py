@@ -38,6 +38,10 @@ EVENT_POINTS = {
 @dataclass
 class Settings:
     keep_threshold: int = 40
+    # "highlights": short play-only clips picked to fit target_seconds (the end-of-game video).
+    # "packages": long clips that run through the replays (half-inning replay packages).
+    style: str = "highlights"
+    target_seconds: float = 270.0 # 4:30 total for the highlights video
     pre_roll: float = 4.0         # seconds before the deciding pitch
     tail_before_next: float = 1.5 # stop this many seconds before the next pitch
     min_clip: float = 8.0
@@ -121,10 +125,27 @@ def score_play(play: Play, prev: Play | None, is_last: bool, game: Game) -> tupl
     return pts, reasons
 
 
+# How long after the pitch a highlight clip keeps rolling, by kind of play.
+AFTER_PITCH = {
+    "home_run": 14, "triple": 12, "double": 10, "single": 8, "sac_fly": 9, "field_error": 9,
+    "double_play": 9, "grounded_into_double_play": 9, "strikeout_double_play": 8, "triple_play": 12,
+    "strikeout": 4.5, "walk": 4, "hit_by_pitch": 6,
+}
+HIGHLIGHT_PRE_ROLL = 3.0
+
+
 def clip_window(play: Play, nxt: Play | None, s: Settings) -> tuple[datetime | None, datetime | None]:
     t = play.decisive_time
     if t is None:
         return None, None
+    if s.style == "highlights":
+        start = t - timedelta(seconds=HIGHLIGHT_PRE_ROLL)
+        end = t + timedelta(seconds=AFTER_PITCH.get(play.event_type, 8))
+        if play.is_scoring and play.event_type not in ("home_run",):
+            end += timedelta(seconds=2)  # let the run cross the plate
+        if nxt is not None and nxt.first_pitch_time is not None:
+            end = min(end, nxt.first_pitch_time - timedelta(seconds=s.tail_before_next))
+        return start, max(end, start + timedelta(seconds=5))
     start = t - timedelta(seconds=s.pre_roll)
     ends_half = play.outs_after == 3 or nxt is None or (nxt.inning, nxt.half) != (play.inning, play.half)
     cap = s.end_of_half_max if ends_half else s.max_clip
@@ -149,7 +170,22 @@ def find_moments(game: Game, settings: Settings | None = None) -> list[Moment]:
         score, reasons = score_play(play, prev, is_last, game)
         start, end = clip_window(play, nxt, s)
         out.append(Moment(play, score, reasons, score >= s.keep_threshold, start, end))
+    if s.style == "highlights":
+        fit_to_length(out, s.target_seconds)
     return out
+
+
+def fit_to_length(moments: list[Moment], target: float, card_seconds: float = 0.0) -> None:
+    """Keep the highest-scoring plays that fit in the target length."""
+    for m in moments:
+        m.keep = False
+    budget = target
+    ranked = sorted((m for m in moments if m.score >= 15 and m.clip_start), key=lambda m: -m.score)
+    for m in ranked:
+        length = (m.clip_end - m.clip_start).total_seconds() + card_seconds
+        if length <= budget:
+            m.keep = True
+            budget -= length
 
 
 def inning_label(n: int) -> str:
