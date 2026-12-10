@@ -68,19 +68,21 @@ def find_replay(video: str, pitch_at: float, search_until: float, video_w: int =
     return None
 
 
+WIPE_SECONDS = 2.0  # Bees wipe + gold flash at the start of every replay (May 24: angle 1 began 1.3-2.2 s in)
+
+
 def _split_angles(video: str, r_start: float, r_end: float) -> Replay:
     thumbs = _frames(video, r_start, r_end - r_start, "null", 32, 18)
-    cuts = [r_start + k / FPS for k in range(1, len(thumbs)) if _diff(thumbs[k], thumbs[k - 1]) > 28]
-    # Skip the wipe and the gold flash (about the first 2 s); keep cuts at least 2 s apart.
-    clean: list[float] = []
-    for c in cuts:
-        if c < r_start + 1.5 or c > r_end - 1.0:
-            continue
-        if not clean or c - clean[-1] >= 2.0:
-            clean.append(c)
-    bounds = clean + [r_end - 1.0]           # the last second is the wipe back out
-    angles = [(bounds[k], bounds[k + 1]) for k in range(len(bounds) - 1) if bounds[k + 1] - bounds[k] >= 2]
+    cuts = [r_start + k / FPS for k in range(1, len(thumbs)) if _diff(thumbs[k], thumbs[k - 1]) > 20]
+    a1_start = r_start + WIPE_SECONDS
+    later = [c for c in cuts if a1_start + 1.5 <= c <= r_end - 1.0]
+    # Angle boundaries after the wipe, at least 2 s apart.
+    bounds = [a1_start]
+    for c in later:
+        if c - bounds[-1] >= 2.0:
+            bounds.append(c)
+    bounds.append(r_end - 1.0)  # the last second is the wipe back out
+    angles = [(bounds[k], bounds[k + 1]) for k in range(len(bounds) - 1) if bounds[k + 1] - bounds[k] >= 1.5]
     if not angles:
-        a1 = (r_start + 2.0, min(r_end - 1.0, r_start + 7.0))
-        angles = [a1]
+        angles = [(a1_start, min(r_end - 1.0, a1_start + 5.0))]
     return Replay(start=r_start, end=r_end, angle1=angles[0], angles=angles)
