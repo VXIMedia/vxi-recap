@@ -54,11 +54,15 @@ def main(argv=None):
         folder = Path(a.folder)
         if (folder / "project.json").exists():
             sys.exit(f"{folder} already has a project. Use: python -m recap open {folder}")
+        start = a.recording_start
+        if not start:
+            from .export import recording_start_from_file
+            start = recording_start_from_file(Path(a.video))
         cfg = ProjectConfig(
             video=str(Path(a.video).resolve()),
             feed_file=str(Path(a.feed).resolve()) if a.feed else None,
             game_pk=a.game,
-            recording_start=a.recording_start,
+            recording_start=start,
             container="mov" if a.mov else "mp4",
         )
         proj = Project(folder, cfg)

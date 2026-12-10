@@ -69,11 +69,21 @@ class App:
         if feed_file and not Path(feed_file).is_file():
             raise ValueError("That play-by-play file wasn't found")
         title = (data.get("title") or "").strip() or Path(video).stem
+        rec_start = (data.get("recording_start") or "").strip() or None
+        auto_start = False
+        if not rec_start:
+            try:
+                from .export import recording_start_from_file
+                rec_start = recording_start_from_file(Path(video))
+                auto_start = bool(rec_start)
+            except Exception:
+                rec_start = None
         folder = new_folder(title)
         cfg = ProjectConfig(
             video=video, title=title, created=datetime.now().isoformat(timespec="minutes"),
             feed_file=feed_file, game_pk=game_pk,
-            recording_start=(data.get("recording_start") or None),
+            recording_start=rec_start,
+            start_from_file=auto_start,
             container="mov" if data.get("container") == "mov" else "mp4",
         )
         proj = Project(folder, cfg)
@@ -131,6 +141,7 @@ class App:
             "moments": items,
             "sync_offset": p.config.sync_offset,
             "synced": bool(p.config.recording_start) or p.config.synced,
+            "start_from_file": p.config.start_from_file,
             "keep_threshold": p.settings().keep_threshold,
             "live": bool(p.config.game_pk and not p.config.feed_file),
             "refresh_error": self.last_refresh_error,

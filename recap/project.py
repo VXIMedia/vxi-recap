@@ -25,6 +25,7 @@ class ProjectConfig:
     recording_start: str | None = None # UTC time the recording started (ISO); None = sync by hand
     sync_offset: float = 0.0           # seconds, set with the "Sync" button
     synced: bool = False
+    start_from_file: bool = False      # recording_start was read from the video file's own stamp
     output_dir: str = "output"
     font_file: str | None = None       # font for the inning title cards
     title_seconds: float = 2.5

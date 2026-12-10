@@ -43,6 +43,7 @@ function render() {
   const kept = state.moments.filter((m) => m.keep);
   const secs = kept.reduce((a, m) => a + (m.video_out != null ? m.video_out - m.video_in : 0), 0);
   $("#counts").textContent = `${kept.length} clips kept · about ${fmt(secs)} of video` +
+    (state.start_from_file ? " · lined up from the recording's time stamp (use Sync to fine-tune)" : "") +
     (state.refresh_error ? ` · ⚠ couldn't update plays: ${state.refresh_error}` : "");
 
   const list = $("#list");

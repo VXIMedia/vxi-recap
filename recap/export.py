@@ -84,19 +84,42 @@ def probe(path: Path) -> VideoInfo:
 
 
 def pick_encoder(choice: str) -> list[str]:
-    """NVIDIA GPU encoding when it works, otherwise the CPU encoder."""
+    """Hardware encoding when it works (NVIDIA on the Windows PC, Apple on a Mac), otherwise the CPU."""
     x264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]
     nvenc = ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-pix_fmt", "yuv420p"]
-    if choice == "libx264":
-        return x264
-    if choice == "h264_nvenc":
-        return nvenc
-    test = subprocess.run(
-        [ffmpeg_bin(), "-v", "error", "-f", "lavfi", "-i", "color=s=256x256:d=0.1", "-frames:v", "1", *nvenc, "-f", "null", "-"],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    apple = ["-c:v", "h264_videotoolbox", "-b:v", "20M", "-pix_fmt", "yuv420p"]
+    named = {"libx264": x264, "h264_nvenc": nvenc, "h264_videotoolbox": apple}
+    if choice in named:
+        return named[choice]
+    for enc in ([apple] if sys.platform == "darwin" else []) + [nvenc]:
+        test = subprocess.run(
+            [ffmpeg_bin(), "-v", "error", "-f", "lavfi", "-i", "color=s=256x256:d=0.1", "-frames:v", "1", *enc, "-f", "null", "-"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if test.returncode == 0:
+            return enc
+    return x264
+
+
+def recording_start_from_file(path: Path) -> str | None:
+    """When the recorder stamped the file with its start time (Blackmagic, HyperDeck, most
+    cameras do), use it so the play-by-play lines up with no manual sync."""
+    out = subprocess.run(
+        [ffprobe_bin(), "-v", "error", "-show_entries", "format_tags=creation_time:stream_tags=creation_time",
+         "-of", "json", str(path)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    return nvenc if test.returncode == 0 else x264
+    if out.returncode != 0:
+        return None
+    data = json.loads(out.stdout or "{}")
+    tags = [data.get("format", {}).get("tags", {})] + [s.get("tags", {}) for s in data.get("streams", [])]
+    for t in tags:
+        v = t.get("creation_time")
+        if v and not v.startswith("1970") and not v.startswith("1904"):
+            return v
+    return None
 
 
 def ff_path(p: str | Path) -> str:
