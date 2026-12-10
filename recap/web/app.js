@@ -70,7 +70,7 @@ function render() {
     const why = [...m.reasons.filter((r) => r !== m.play.event), pct >= 3 ? `${pct}% swing` : ""].filter(Boolean).join(" · ");
     el.innerHTML = `
       <div class="title"><span class="half">${m.play.half === "top" ? "▲" : "▼"}</span></div>
-      <div class="badge">${m.star ? "★ " : ""}${m.keep ? (m.must ? "MUST" : "KEEP") : "drop"}</div>
+      <div class="badge">${m.star ? "★ " : ""}${m.replay_on ? "⟲ " : ""}${m.keep ? (m.must ? "MUST" : "KEEP") : "drop"}</div>
       <div class="sub"></div>`;
     el.querySelector(".title").append(`${m.play.event} · ${m.play.batter}`);
     el.querySelector(".sub").textContent =
@@ -88,6 +88,8 @@ function renderSelected() {
     ? `${m.inning_label} · ${m.play.description}  (${fmt(m.video_in)} → ${fmt(m.video_out)}, ${Math.round((m.video_out ?? 0) - (m.video_in ?? 0))}s)`
     : "Pick a play on the left.";
   for (const b of document.querySelectorAll(".controls button")) b.disabled = !m;
+  $("#replayBtn").textContent = m && m.replay_on ? "✓ Replay" : "+ Replay";
+  $("#starBtn").textContent = m && m.star ? "★ Starred" : "☆ Star";
 }
 
 function select(key, play) {
@@ -140,6 +142,7 @@ document.querySelectorAll("[data-trim]").forEach((b) => {
   };
 });
 $("#keepBtn").onclick = () => decide({ keep: true });
+$("#replayBtn").onclick = () => { const m = current(); if (m) decide({ replay_on: !m.replay_on }); };
 $("#starBtn").onclick = () => { const m = current(); if (m) decide({ star: !m.star }); };
 $("#dropBtn").onclick = () => decide({ keep: false });
 $("#playClip").onclick = playClip;

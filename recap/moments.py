@@ -73,6 +73,7 @@ class Moment:
     weight: float = 0.0           # ranking value for optional plays
     skip: tuple[float, float] | None = None  # jump-cut: leave out this stretch (seconds from clip start)
     caption: str = ""             # play graphic text, e.g. "TEODOSIO · 2-RUN HOME RUN"
+    replay_on: bool = False       # add the replay that aired (found in the recording at export)
     caption_on: bool = True
 
     @property
@@ -99,6 +100,7 @@ class Moment:
             "skip": list(self.skip) if self.skip else None,
             "caption": self.caption,
             "caption_on": self.caption_on,
+            "replay_on": self.replay_on,
         }
 
 
@@ -223,12 +225,22 @@ def find_moments(game: Game, settings: Settings | None = None) -> list[Moment]:
                    must=r["must"], swing=r["swing"], wp_before=r["before"], wp_after=r["after"],
                    weight=r["weight"])
         m.keep = m.must or r["weight"] >= s.big_swing
+        m.replay_on = s.style == "highlights" and wants_replay(m)
         from .captions import caption_for
         m.caption = caption_for(play, m.reasons)
         out.append(m)
     if s.style == "highlights":
         pick_highlights(out, s)
     return out
+
+
+REPLAY_ANGLE_SECONDS = 6.0
+REPLAY_SWING = 0.12  # plays that swing the game this much (Bees-weighted) get their replay
+
+
+def wants_replay(m: Moment) -> bool:
+    """Home runs, triples, the biggest moments and starred plays show the replay that aired."""
+    return (m.play.event_type in ("home_run", "triple", "triple_play") or m.weight >= REPLAY_SWING or m.star)
 
 
 CARD_SECONDS = 1.9  # "TOP 1ST INNING" card in front of each half-inning
@@ -243,7 +255,10 @@ def clip_len(m: Moment) -> float:
     if not (m.clip_start and m.clip_end):
         return 0.0
     full = (m.clip_end - m.clip_start).total_seconds()
-    return full - (m.skip[1] - m.skip[0] if m.skip else 0.0)
+    full -= (m.skip[1] - m.skip[0] if m.skip else 0.0)
+    if m.replay_on and m.play.event_type != "home_run":
+        full += REPLAY_ANGLE_SECONDS   # home runs already budget for it (swing replay replaces trot)
+    return full
 
 
 SHORT_RUN_SECONDS = 8.0  # minor runs: the hit and the run scoring, no reaction

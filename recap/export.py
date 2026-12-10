@@ -213,6 +213,29 @@ class Exporter:
              "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
              "-t", f"{d}", "-vf", vf, *self._common_out(), str(dest)])
 
+    def with_replay(self, m, s: float, e: float) -> list[tuple[float, float]] | None:
+        """Live play + the replay that aired. Home runs: live swing and the ball leaving,
+        the swing replay, then the batter reaching home and the high-fives."""
+        from .replays import find_replay
+        pitch = self.p.video_time(m.play.decisive_time)
+        if pitch is None:
+            return None
+        try:
+            rp = find_replay(str(self.video), pitch, pitch + 65, self.info.width, self.info.height,
+                             tuple(self.p.config.bug_box) if self.p.config.bug_box else (77, 65, 444, 100))
+        except Exception as ex:  # never let replay hunting break the export
+            self.log(f"    replay search failed: {ex}")
+            return None
+        if rp is None:
+            self.log("    no aired replay found, using the live play only")
+            return None
+        a1 = (rp.angle1[0], min(rp.angle1[1], rp.angle1[0] + 6.0))
+        self.log(f"    replay found {rp.start - pitch:+.1f}s to {rp.end - pitch:+.1f}s after the pitch; angle 1 {a1[0] - pitch:+.1f}s")
+        if m.play.event_type == "home_run":
+            trot_end = min(pitch + 28.0, rp.start - 0.3)
+            return [(pitch - 3.0, pitch + 6.0), a1, (min(pitch + 16.0, trot_end - 6.0), trot_end)]
+        return [(s, min(e, rp.start - 0.3)), a1]
+
     def reencode(self, src: Path, dest: Path) -> None:
         """Bring a ready-made card to the same size, frame rate and audio as the clips."""
         i = self.info
@@ -299,6 +322,8 @@ class Exporter:
                     pieces = [(s, e)]
                     if m.skip and s + m.skip[1] < e:
                         pieces = [(s, s + m.skip[0]), (s + m.skip[1], e)]  # jump-cut the middle
+                    if not packages and m.replay_on:
+                        pieces = self.with_replay(m, s, e) or pieces
                     for n, (a, b) in enumerate(pieces):
                         seg = tmp / f"clip_{int(m.key):04d}_{n}.{self.ext}"
                         self.cut(a, b, seg)

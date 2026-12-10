@@ -147,3 +147,22 @@ def test_captions():
              batter="Ben Smith", pitcher="Jake Windish", start=None, end=None, away_score=8, home_score=8,
              outs_after=3, bases_before=3)
     assert caption_for(k, []) == "WINDISH · STRIKES OUT SMITH TO END THE THREAT"
+
+
+def test_replay_found_where_the_bug_goes_away(tmp_path):
+    import shutil
+    import subprocess
+    import pytest
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    from recap.replays import find_replay
+    v = tmp_path / "rp.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=70", "-vf",
+                    "drawbox=x=0:y=0:w=640:h=360:color=red:t=fill:enable='between(t,32,38)',"
+                    "drawbox=x=0:y=0:w=640:h=360:color=blue:t=fill:enable='between(t,38,44)',"
+                    "drawbox=x=26:y=22:w=148:h=33:color=white:t=fill:enable='not(between(t,30,45))',"
+                    "drawbox=x=40:y=30:w=60:h=15:color=black:t=fill:enable='not(between(t,30,45))'",
+                    "-c:v", "libx264", "-preset", "ultrafast", str(v)], check=True)
+    r = find_replay(str(v), 10, 68, 640, 360)
+    assert r and abs(r.start - 30) <= 0.5 and abs(r.end - 45) <= 0.5
+    assert abs(r.angle1[0] - 32) <= 0.5 and abs(r.angle1[1] - 38) <= 0.5
