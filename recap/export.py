@@ -148,6 +148,10 @@ class Exporter:
         self.enc = pick_encoder(project.config.encoder)
         self.out_dir = project.resolve(project.config.output_dir)
         self.ext = "mov" if project.config.container == "mov" else "mp4"
+        # The end-of-game highlights get a voice-over in the post-game show, so they're silent
+        # (a silent track is kept so playout gear still sees audio).
+        mute = project.config.mute_audio
+        self.mute = (project.settings().style == "highlights") if mute is None else bool(mute)
 
     # ----- pieces -----
     def _common_out(self) -> list[str]:
@@ -227,10 +231,11 @@ class Exporter:
             vf.append("bwdif=mode=send_frame")
         vf += ["fade=t=in:st=0:d=0.15", f"fade=t=out:st={max(0, end - start - 0.2):.2f}:d=0.2"]
         cmd = [ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", str(self.video)]
-        if not i.has_audio:
+        silent = not i.has_audio or self.mute
+        if silent:
             cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
         cmd += ["-t", f"{end - start:.3f}", "-vf", ",".join(vf)]
-        if i.has_audio:
+        if not silent:
             cmd += ["-af", f"afade=t=in:d=0.15,afade=t=out:st={max(0, end - start - 0.2):.2f}:d=0.2"]
         else:
             cmd += ["-map", "0:v:0", "-map", "1:a:0", "-shortest"]

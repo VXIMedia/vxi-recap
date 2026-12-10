@@ -18,7 +18,7 @@
       <option value="packages">Inning replay packages</option>
     </select>
     <select id="lengthSel" title="Highlights length">
-      <option value="180">3 min</option><option value="240">4 min</option>
+      <option value="0">Auto length</option><option value="180">3 min</option><option value="240">4 min</option>
       <option value="270">4:30</option><option value="300">5 min</option><option value="420">7 min</option>
     </select>
     <button id="folderBtn" class="ghost" title="Open this game's folder">Open folder</button>
@@ -100,6 +100,7 @@
       </div>
       <div class="group">
         <button id="playClip">▶ Play clip</button>
+        <button id="starBtn" class="ghost" title="Guarantee this play a spot">★ Star</button>
         <button id="keepBtn" class="keep">Keep</button>
         <button id="dropBtn" class="drop">Drop</button>
       </div>
@@ -107,7 +108,7 @@
         <button id="syncBtn" class="ghost" title="The selected play's pitch is happening right now in the video">Sync to this pitch</button>
       </div>
     </div>
-    <p class="hint">Keys: ↑ ↓ pick a play · K keep · D drop · Space play clip</p>
+    <p class="hint">Keys: ↑ ↓ pick a play · K keep · D drop · S star · Space play clip</p>
 
     <div id="exportBox">
       <button id="exportBtn" class="primary">Build recap videos</button>

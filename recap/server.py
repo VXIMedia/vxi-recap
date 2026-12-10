@@ -293,7 +293,7 @@ def make_handler(app: App):
                 if app.project is None:
                     return self.send_json({"error": "No game is open"}, status=400)
                 if p == "/api/decide":
-                    changes = {k: data[k] for k in ("keep", "trim_in", "trim_out", "note") if k in data}
+                    changes = {k: data[k] for k in ("keep", "trim_in", "trim_out", "note", "star") if k in data}
                     app.project.decide(str(data["key"]), **changes)
                     return self.send_json(app.state())
                 if p == "/api/sync":
@@ -303,7 +303,7 @@ def make_handler(app: App):
                     cfg = app.project.config
                     if data.get("style") in ("highlights", "packages"):
                         cfg.settings["style"] = data["style"]
-                    if data.get("target_seconds"):
+                    if "target_seconds" in data:
                         cfg.settings["target_seconds"] = float(data["target_seconds"])
                     if data.get("reset_choices"):
                         cfg.decisions = {}

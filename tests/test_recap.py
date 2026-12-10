@@ -97,16 +97,19 @@ def test_library_lists_new_games(tmp_path, monkeypatch):
     assert app.state()["mode"] == "home"
 
 
-def test_highlights_fit_the_target_length():
+def test_every_run_and_final_out_are_always_in():
     from recap.moments import Settings
-    for target in (60, 120, 270):
+    for target in (0, 60, 270):
         ms = find_moments(game(), Settings(style="highlights", target_seconds=target))
-        kept = [m for m in ms if m.keep]
-        total = sum((m.clip_end - m.clip_start).total_seconds() for m in kept)
-        assert 0 < total <= target
-        assert all((m.clip_end - m.clip_start).total_seconds() <= 32 for m in kept)
-    ms = find_moments(game(), Settings(style="highlights", target_seconds=60))
-    assert any(m.keep and m.play.event_type == "home_run" for m in ms)
+        assert all(m.keep for m in ms if m.play.is_scoring)
+        assert ms[-1].keep
+
+
+def test_big_two_out_strikeout_beats_early_double():
+    from recap.winprob import home_win_probability as wp
+    k = wp(7, "top", 3, 0, 1) - wp(7, "top", 2, 7, 1)      # bases loaded, 2 out, up 1, strikeout
+    dbl = wp(1, "bottom", 0, 2, 0) - wp(1, "bottom", 0, 0, 0)  # leadoff double, 0-0
+    assert k > 2 * dbl
 
 
 def test_highlights_end_on_last_play_and_cap_half_innings():

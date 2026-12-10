@@ -45,9 +45,10 @@ function render() {
   $("#styleSel").value = state.style;
   $("#lengthSel").value = String(Math.round(state.target_seconds));
   $("#lengthSel").classList.toggle("hidden", state.style !== "highlights");
-  const over = state.style === "highlights" && secs > state.target_seconds + 5;
+  const over = state.style === "highlights" && state.target_seconds > 0 && secs > state.target_seconds + 5;
   $("#counts").textContent = `${kept.length} clips kept · ${fmt(secs)} of video` +
-    (state.style === "highlights" ? ` (target ${fmt(state.target_seconds)}${over ? ", over: drop a play or two" : ""})` : "") +
+    (state.style === "highlights" && state.target_seconds > 0 ? ` (target ${fmt(state.target_seconds)}${over ? ", over" : ""})` : "") +
+    (state.style === "highlights" && !(state.target_seconds > 0) ? " (auto length)" : "") +
     (state.start_from_file ? " · lined up from the recording's time stamp (use Sync to fine-tune)" : "") +
     (state.refresh_error ? ` · ⚠ couldn't update plays: ${state.refresh_error}` : "");
 
@@ -65,10 +66,11 @@ function render() {
     const el = document.createElement("div");
     el.className = "play" + (m.keep ? " kept" : "") + (m.key === selected ? " selected" : "");
     el.dataset.key = m.key;
-    const why = m.reasons.filter((r) => r !== m.play.event).join(" · ");
+    const pct = Math.round(Math.abs(m.swing) * 100);
+    const why = [...m.reasons.filter((r) => r !== m.play.event), pct >= 3 ? `${pct}% swing` : ""].filter(Boolean).join(" · ");
     el.innerHTML = `
       <div class="title"><span class="half">${m.play.half === "top" ? "▲" : "▼"}</span></div>
-      <div class="badge">${m.keep ? "KEEP" : "drop"}</div>
+      <div class="badge">${m.star ? "★ " : ""}${m.keep ? (m.must ? "MUST" : "KEEP") : "drop"}</div>
       <div class="sub"></div>`;
     el.querySelector(".title").append(`${m.play.event} · ${m.play.batter}`);
     el.querySelector(".sub").textContent =
@@ -138,6 +140,7 @@ document.querySelectorAll("[data-trim]").forEach((b) => {
   };
 });
 $("#keepBtn").onclick = () => decide({ keep: true });
+$("#starBtn").onclick = () => { const m = current(); if (m) decide({ star: !m.star }); };
 $("#dropBtn").onclick = () => decide({ keep: false });
 $("#playClip").onclick = playClip;
 $("#showAll").onchange = render;
@@ -157,6 +160,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
   else if (e.key === "k" || e.key === "K") decide({ keep: true });
   else if (e.key === "d" || e.key === "D") decide({ keep: false });
+  else if (e.key === "s" || e.key === "S") { const m = current(); if (m) decide({ star: !m.star }); }
   else if (e.key === " " && e.target === document.body) { e.preventDefault(); video.paused ? playClip() : video.pause(); }
 });
 

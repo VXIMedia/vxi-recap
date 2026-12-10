@@ -41,7 +41,12 @@ class Settings:
     # "highlights": short play-only clips picked to fit target_seconds (the end-of-game video).
     # "packages": long clips that run through the replays (half-inning replay packages).
     style: str = "highlights"
-    target_seconds: float = 270.0 # 4:30 total for the highlights video
+    target_seconds: float = 0.0   # 0 = automatic length (quiet games shorter, great games longer)
+    our_team: str = "Salt Lake"   # plays that help this team count a bit more
+    our_team_boost: float = 1.25
+    big_swing: float = 0.09       # a non-scoring play that moves win chance 9+ points gets in
+    auto_min_seconds: float = 150.0
+    auto_max_seconds: float = 390.0
     pre_roll: float = 4.0         # seconds before the deciding pitch
     tail_before_next: float = 1.5 # stop this many seconds before the next pitch
     min_clip: float = 8.0
@@ -60,6 +65,12 @@ class Moment:
     trim_in: float = 0.0          # Producer's nudge, seconds (+ later / - earlier)
     trim_out: float = 0.0
     note: str = ""
+    must: bool = False            # always in: every run, final out, milestones, starred
+    star: bool = False            # Producer starred it
+    swing: float = 0.0            # how far the play moved the home team's win chance (-1..1)
+    wp_before: float = 0.5
+    wp_after: float = 0.5
+    weight: float = 0.0           # ranking value for optional plays
 
     @property
     def key(self) -> str:
@@ -77,52 +88,84 @@ class Moment:
             "trim_in": self.trim_in,
             "trim_out": self.trim_out,
             "note": self.note,
+            "must": self.must,
+            "star": self.star,
+            "swing": round(self.swing, 3),
+            "wp_before": round(self.wp_before, 3),
+            "wp_after": round(self.wp_after, 3),
         }
 
 
-def score_play(play: Play, prev: Play | None, is_last: bool, game: Game) -> tuple[int, list[str]]:
+WOW = {"home_run": 0.04, "triple": 0.03, "triple_play": 0.06, "double_play": 0.02,
+       "grounded_into_double_play": 0.02, "strikeout_double_play": 0.02}
+
+
+def score_play(play: Play, prev: Play | None, is_last: bool, game: Game, s: "Settings",
+               milestones: dict[int, str]) -> dict:
+    """Work out how much a play mattered and whether it must be in the recap."""
+    from .winprob import home_win_probability
+
+    diff_before = (prev.home_score - prev.away_score) if prev else 0
+    diff_after = play.home_score - play.away_score
+    before = home_win_probability(play.inning, play.half, play.outs_before, play.bases_before, diff_before)
+    if is_last and game.is_final:
+        after = 1.0 if diff_after > 0 else 0.0
+    else:
+        after = home_win_probability(play.inning, play.half, min(3, play.outs_after), play.bases_after, diff_after)
+    swing = after - before
+
+    ours_home = s.our_team.lower() in game.home.lower() if s.our_team else False
+    ours_away = s.our_team.lower() in game.away.lower() if s.our_team else False
+    helps_us = (swing > 0 and ours_home) or (swing < 0 and ours_away)
+    weight = abs(swing) * (s.our_team_boost if helps_us else 1.0) + WOW.get(play.event_type, 0)
+
     reasons: list[str] = []
-    pts = EVENT_POINTS.get(play.event_type, 0)
-    if pts:
-        reasons.append(play.event or play.event_type)
-
-    if play.event_type == "home_run" and play.rbi >= 4:
-        pts += 40
-        reasons.append("grand slam")
-
+    must = False
     if play.is_scoring:
-        pts += 25 + 10 * max(0, play.rbi - 1)
-        reasons.append(f"{play.rbi or 'run'} RBI" if play.rbi else "run scores")
-
-    # Lead changes and ties.
+        must = True
+        reasons.append(f"{play.rbi} RBI" if play.rbi else "run scores")
     if prev is not None:
-        before = prev.home_score - prev.away_score
-        after = play.home_score - play.away_score
-        if before != 0 and after == 0:
-            pts += 20
+        if diff_before != 0 and diff_after == 0:
             reasons.append("ties the game")
-        elif (before <= 0 < after) or (before >= 0 > after):
-            pts += 30
+        elif (diff_before <= 0 < diff_after) or (diff_before >= 0 > diff_after):
             reasons.append("takes the lead")
-
-    # Big outs: strikeout or double play that strands runners.
-    if play.event_type == "strikeout" and play.outs_after == 3 and play.runners_on_before >= 2:
-        pts += 30
-        reasons.append("strands runners")
-
-    if play.has_review:
-        pts += 25
-        reasons.append("challenged/reviewed")
-
-    if play.captivating:
-        pts += min(30, play.captivating // 3)
-
-    if is_last:
-        walk_off = play.half == "bottom" and play.is_scoring and play.home_score > play.away_score
-        pts += 120 if walk_off else 60
+    if is_last and game.is_final:
+        must = True
+        walk_off = play.half == "bottom" and play.is_scoring and diff_after > 0
         reasons.append("walk-off" if walk_off else "final out")
+    if play.index in milestones:
+        must = True
+        reasons.append(milestones[play.index])
+    if not play.is_scoring and abs(swing) >= s.big_swing:
+        reasons.append("big moment")
+    if play.has_review:
+        reasons.append("reviewed")
+    return {"swing": swing, "before": before, "after": after, "weight": weight,
+            "must": must, "reasons": reasons}
 
-    return pts, reasons
+
+def find_milestones(game: Game) -> dict[int, str]:
+    """In-game milestones: a pitcher's 10th+ strikeout, a 2nd home run, hitting for the cycle."""
+    out: dict[int, str] = {}
+    ks: dict[str, int] = {}
+    hrs: dict[str, int] = {}
+    hits: dict[str, set] = {}
+    for p in game.plays:
+        if p.event_type in ("strikeout", "strikeout_double_play"):
+            ks[p.pitcher] = ks.get(p.pitcher, 0) + 1
+            if ks[p.pitcher] >= 10:
+                out[p.index] = f"{p.pitcher}'s {ks[p.pitcher]}th strikeout"
+        if p.event_type == "home_run":
+            hrs[p.batter] = hrs.get(p.batter, 0) + 1
+            if hrs[p.batter] >= 2:
+                out[p.index] = f"{p.batter}'s {'2nd' if hrs[p.batter] == 2 else str(hrs[p.batter]) + 'th'} HR of the game"
+        if p.event_type in ("single", "double", "triple", "home_run"):
+            h = hits.setdefault(p.batter, set())
+            had = len(h)
+            h.add(p.event_type)
+            if had == 3 and len(h) == 4:
+                out[p.index] = f"{p.batter} hits for the cycle"
+    return out
 
 
 # How long after the pitch a highlight clip keeps rolling, by kind of play.
@@ -163,70 +206,78 @@ def find_moments(game: Game, settings: Settings | None = None) -> list[Moment]:
     s = settings or Settings()
     out: list[Moment] = []
     plays = game.plays
+    milestones = find_milestones(game)
     for i, play in enumerate(plays):
         prev = plays[i - 1] if i > 0 else None
         nxt = plays[i + 1] if i + 1 < len(plays) else None
         is_last = nxt is None and game.is_final
-        score, reasons = score_play(play, prev, is_last, game)
+        r = score_play(play, prev, is_last, game, s, milestones)
         start, end = clip_window(play, nxt, s)
-        out.append(Moment(play, score, reasons, score >= s.keep_threshold, start, end))
+        m = Moment(play, int(round(r["weight"] * 100)), r["reasons"], False, start, end,
+                   must=r["must"], swing=r["swing"], wp_before=r["before"], wp_after=r["after"],
+                   weight=r["weight"])
+        m.keep = m.must or r["weight"] >= s.big_swing
+        out.append(m)
     if s.style == "highlights":
-        fit_to_length(out, s.target_seconds)
+        pick_highlights(out, s)
     return out
 
 
 CARD_SECONDS = 1.9  # "TOP 1ST INNING" card in front of each half-inning
+HALF_INNING_MAX = 48.0  # optional plays can't push a half-inning past this
 
 
 def half_key(m: Moment) -> tuple[int, int]:
     return (m.play.inning, 0 if m.play.half == "top" else 1)
 
 
-HALF_INNING_MAX = 48.0  # like the 6-17 example: no half-inning segment runs much past 45 s
+def clip_len(m: Moment) -> float:
+    return (m.clip_end - m.clip_start).total_seconds() if m.clip_start and m.clip_end else 0.0
 
 
-def fit_to_length(moments: list[Moment], target: float, card_seconds: float = CARD_SECONDS,
-                  half_max: float = HALF_INNING_MAX) -> None:
-    """Pick plays for the highlights video so it fits the target length.
+def pick_highlights(moments: list[Moment], s: Settings) -> None:
+    """Choose the plays for the end-of-game video.
 
-    Like an editor would: every half-inning where runs scored gets its biggest play first,
-    then the best of the rest (big outs, extra-base hits...) fill the remaining time.
-    Each half-inning used costs one inning card.
+    1. Must-haves: every run-scoring play, the final out or walk-off, milestones, starred plays.
+    2. Then the biggest other moments (win-chance swings, Bees-weighted), best first.
+    Automatic length: big moments keep coming in while they clear the bar, so quiet games end
+    up shorter and wild games longer (between auto_min and auto_max). A fixed length instead
+    fills up to target_seconds.
     """
+    usable = [m for m in moments if m.clip_start and m.clip_end]
     for m in moments:
         m.keep = False
-    budget = target
     half_time: dict[tuple[int, int], float] = {}
+    total = 0.0
 
-    def take(m: Moment) -> bool:
-        nonlocal budget
-        clip = (m.clip_end - m.clip_start).total_seconds()
+    def add(m: Moment, enforce_cap: bool) -> bool:
+        nonlocal total
         k = half_key(m)
-        cost = clip + (0 if k in half_time else card_seconds)
-        if cost > budget or (k in half_time and half_time[k] + clip > half_max):
+        if enforce_cap and k in half_time and half_time[k] + clip_len(m) > HALF_INNING_MAX:
             return False
+        total += clip_len(m) + (0 if k in half_time else CARD_SECONDS)
+        half_time[k] = half_time.get(k, 0) + clip_len(m)
         m.keep = True
-        budget -= cost
-        half_time[k] = half_time.get(k, 0) + clip
         return True
 
-    usable = [m for m in moments if m.clip_start and m.clip_end]
-    # Always end on the last play of a finished game (final out or walk-off).
-    if usable and any("final out" in r or "walk-off" in r for r in usable[-1].reasons):
-        take(usable[-1])
-    best_scoring: dict[tuple[int, int], Moment] = {}
     for m in usable:
-        if m.play.is_scoring:
-            k = half_key(m)
-            if k not in best_scoring or m.score > best_scoring[k].score:
-                best_scoring[k] = m
-    for m in sorted(best_scoring.values(), key=lambda m: -m.score):
-        take(m)
-    # Then the other run-scoring plays, then big non-scoring plays with whatever time is left.
-    for m in sorted((m for m in usable if not m.keep and m.play.is_scoring), key=lambda m: -m.score):
-        take(m)
-    for m in sorted((m for m in usable if not m.keep and m.score >= 20), key=lambda m: -m.score):
-        take(m)
+        if m.must or m.star:
+            add(m, enforce_cap=False)
+
+    fixed = s.target_seconds and s.target_seconds > 0
+    limit = s.target_seconds if fixed else s.auto_max_seconds
+    for m in sorted((m for m in usable if not m.keep), key=lambda m: -m.weight):
+        cost = clip_len(m) + (0 if half_key(m) in half_time else CARD_SECONDS)
+        if total + cost > limit:
+            continue
+        clears_bar = m.weight >= s.big_swing
+        if fixed or clears_bar or total < s.auto_min_seconds:
+            add(m, enforce_cap=True)
+
+
+def fit_to_length(moments: list[Moment], target: float, card_seconds: float = CARD_SECONDS) -> None:
+    """Older helper kept for callers: fixed-length pick."""
+    pick_highlights(moments, Settings(target_seconds=target))
 
 
 def half_label(inning: int, half: str) -> str:

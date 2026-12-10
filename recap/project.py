@@ -29,6 +29,7 @@ class ProjectConfig:
     output_dir: str = "output"
     font_file: str | None = None       # font for the inning title cards
     title_seconds: float = 2.5
+    mute_audio: bool | None = None     # None = silent for highlights, game audio for packages
     card_folder: str | None = None     # ready-made inning cards, e.g. "TOP 1ST INNING.mov"
     encoder: str = "auto"              # auto, h264_nvenc, libx264
     container: str = "mp4"             # mp4 or mov
@@ -86,17 +87,20 @@ class Project:
                 m.trim_in = float(d.get("trim_in", 0))
                 m.trim_out = float(d.get("trim_out", 0))
                 m.note = d.get("note", "")
+                m.star = bool(d.get("star", False))
         with self.lock:
             self.game, self.moments = game, moments
 
     def decide(self, key: str, **changes) -> Moment:
         with self.lock:
             m = next(m for m in self.moments if m.key == key)
-            for k in ("keep", "trim_in", "trim_out", "note"):
+            for k in ("keep", "trim_in", "trim_out", "note", "star"):
                 if k in changes:
                     setattr(m, k, changes[k])
+            if changes.get("star"):
+                m.keep = True
             self.config.decisions[key] = {
-                "keep": m.keep, "trim_in": m.trim_in, "trim_out": m.trim_out, "note": m.note,
+                "keep": m.keep, "trim_in": m.trim_in, "trim_out": m.trim_out, "note": m.note, "star": m.star,
             }
             self.save()
             return m

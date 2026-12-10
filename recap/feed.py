@@ -58,6 +58,10 @@ class Play:
     has_review: bool = False
     captivating: int = 0         # MLB's own 0-100 "how exciting" score, when present
     runners_on_before: int = 0
+    bases_before: int = 0        # 1 = first, 2 = second, 4 = third (added together)
+    bases_after: int = 0
+    outs_before: int = 0
+    pitcher_team: str = ""       # "home" or "away": the side in the field
     pitches: list[Pitch] = field(default_factory=list)
 
     @property
@@ -112,6 +116,10 @@ def _count_runners(matchup: dict) -> int:
     return sum(1 for k in ("postOnFirst", "postOnSecond", "postOnThird") if matchup.get(k))
 
 
+def _bases(matchup: dict) -> int:
+    return sum(bit for k, bit in (("postOnFirst", 1), ("postOnSecond", 2), ("postOnThird", 4)) if matchup.get(k))
+
+
 def parse_game(feed: dict) -> Game:
     gd = feed.get("gameData", {})
     teams = gd.get("teams", {})
@@ -123,6 +131,7 @@ def parse_game(feed: dict) -> Game:
     raw_plays = feed.get("liveData", {}).get("plays", {}).get("allPlays", [])
     plays: list[Play] = []
     runners_on = 0
+    bases = outs = 0
     last_half = None
     for raw in raw_plays:
         about = raw.get("about", {})
@@ -134,7 +143,7 @@ def parse_game(feed: dict) -> Game:
         half = about.get("halfInning", "top")
         inning = int(about.get("inning", 1))
         if (inning, half) != last_half:
-            runners_on = 0
+            runners_on = bases = outs = 0
             last_half = (inning, half)
         pitches = [
             Pitch(
@@ -166,10 +175,15 @@ def parse_game(feed: dict) -> Game:
             has_review=bool(about.get("hasReview")),
             captivating=int(about.get("captivatingIndex", 0) or 0),
             runners_on_before=runners_on,
+            bases_before=bases,
+            outs_before=outs,
+            pitcher_team="home" if half == "top" else "away",
             pitches=pitches,
         )
+        play.bases_after = _bases(matchup) if play.outs_after < 3 else 0
         plays.append(play)
         runners_on = _count_runners(matchup)
+        bases, outs = play.bases_after, play.outs_after
 
     final_away = plays[-1].away_score if plays else 0
     final_home = plays[-1].home_score if plays else 0
