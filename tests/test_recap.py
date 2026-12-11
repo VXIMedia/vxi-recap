@@ -166,3 +166,19 @@ def test_replay_found_where_the_bug_goes_away(tmp_path):
     r = find_replay(str(v), 10, 68, 640, 360)
     assert r and abs(r.start - 30) <= 0.5 and abs(r.end - 45) <= 0.5
     assert abs(r.angle1[0] - 32) <= 0.5 and abs(r.angle1[1] - 38) <= 0.5
+
+
+def test_commentator_sheet(tmp_path):
+    import json
+    from recap import rundown
+    feed, _ = make_fixture.build()
+    f = tmp_path / "feed.json"
+    f.write_text(json.dumps(feed))
+    proj = Project(tmp_path / "g", ProjectConfig(video="x.mp4", feed_file=str(f)))
+    proj.refresh()
+    rows = rundown.estimate(proj)
+    assert rows and all(rows[i].at < rows[i + 1].at for i in range(len(rows) - 1))
+    out = rundown.write(proj, rows, tmp_path / "out", exact=False)
+    text = (tmp_path / "out" / "rundown.txt").read_text()
+    assert "estimates" in text and ("TOP" in text or "BOTTOM" in text)
+    assert out.read_text().count("<tr>") == len(rows)

@@ -367,6 +367,7 @@ class Exporter:
         with tempfile.TemporaryDirectory(prefix="vxi_recap_") as td:
             tmp = Path(td)
             full_parts: list[Path] = []
+            rows, t_at = [], 0.0  # commentator sheet (highlights)
             final = "FINAL" if game.is_final else "THROUGH " + inning_label(max(by_inning)).upper()
             packages = p.settings().style == "packages"
             if packages:
@@ -387,6 +388,10 @@ class Exporter:
                         card = tmp / f"card_{inning:02d}_{m.play.half}.{self.ext}"
                         self.inning_card(inning, m.play.half, card, tmp)
                         parts.append(card)
+                        try:
+                            t_at += probe(card).duration or CARD_SECONDS
+                        except Exception:
+                            t_at += CARD_SECONDS
                     s, e = p.clip_times(m)
                     if self.info.duration and s >= self.info.duration:
                         self.log(f"  skip play {m.key}: not in the recording yet")
@@ -397,13 +402,20 @@ class Exporter:
                     pieces = [(s, e)]
                     if m.skip and s + m.skip[1] < e:
                         pieces = [(s, s + m.skip[0]), (s + m.skip[1], e)]  # jump-cut the middle
+                    replayed = None
                     if not packages and m.replay_on:
-                        pieces = self.with_replay(m, s, e) or pieces
+                        replayed = self.with_replay(m, s, e)
+                        pieces = replayed or pieces
                     ovs = self.overlays_for(m, pieces, tmp) if (self.kit and not packages) else [[] for _ in pieces]
                     for n, (a, b) in enumerate(pieces):
                         seg = tmp / f"clip_{int(m.key):04d}_{n}.{self.ext}"
                         self.cut(a, b, seg, ovs[n])
                         parts.append(seg)
+                    if not packages:
+                        from .rundown import row_for
+                        length = sum(b - a for a, b in pieces)
+                        rows.append(row_for(game, m, t_at, length, replay_shown=bool(replayed)))
+                        t_at += length
                 if len(parts) <= (1 if packages else 0):
                     continue
                 if packages:
@@ -416,5 +428,14 @@ class Exporter:
             full = self.out_dir / f"{name}.{self.ext}"
             self.concat(full_parts, full, tmp)
             results["full"] = str(full)
+            if not packages and rows:
+                from . import rundown
+                try:
+                    total = probe(full).duration or t_at
+                except Exception:
+                    total = t_at
+                sheet = rundown.write(p, rows, self.out_dir, exact=True, total=total)
+                results["rundown"] = str(sheet)
+                self.log("Commentator sheet: " + str(sheet))
         self.log("Done: " + results["full"])
         return results

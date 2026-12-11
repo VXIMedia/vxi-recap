@@ -171,6 +171,13 @@ function alertBox(msg) {
   $("#exportStatus").textContent = "⚠ " + msg;
 }
 
+// ----- commentator sheet -----
+$("#rundownBtn").onclick = async () => {
+  let j;
+  try { j = await api("/api/rundown", {}); } catch (err) { $("#exportStatus").textContent = "⚠ " + err.message; return; }
+  if (j && j.url) window.open(j.url + "?t=" + Date.now(), "_blank");
+};
+
 // ----- export -----
 $("#exportBtn").onclick = async () => {
   await api("/api/export", {});
@@ -189,7 +196,8 @@ async function watchExport() {
   }
   if (j.error) { $("#exportStatus").textContent = "⚠ " + j.error; return; }
   if (j.result) {
-    $("#exportStatus").innerHTML = `Done in ${Math.round(j.elapsed)}s. <a href="#" id="openOut">Open the output folder</a>`;
+    $("#exportStatus").innerHTML = `Done in ${Math.round(j.elapsed)}s. <a href="#" id="openOut">Open the output folder</a>` +
+      (j.result.rundown ? ` · <a href="/output/rundown.html" target="_blank">Commentator sheet</a>` : "");
     $("#openOut").onclick = (e) => { e.preventDefault(); api("/api/reveal", { path: j.result.full }); };
     const files = [j.result.full, ...j.result.innings];
     $("#outputs").innerHTML = "";

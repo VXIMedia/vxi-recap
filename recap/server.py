@@ -310,6 +310,16 @@ def make_handler(app: App):
                     app.project.save()
                     app.project.refresh()
                     return self.send_json(app.state())
+                if p == "/api/rundown":
+                    from . import rundown
+                    out = app.project.resolve(app.project.config.output_dir)
+                    if app.project.game is None:
+                        app.project.refresh()
+                    rows = rundown.estimate(app.project)
+                    if not rows:
+                        return self.send_json({"error": "No plays are picked yet"}, status=400)
+                    dest = rundown.write(app.project, rows, out, exact=False)
+                    return self.send_json({"url": "/output/" + dest.name, "path": str(dest)})
                 if p == "/api/refresh":
                     app.project.refresh()
                     return self.send_json(app.state())
